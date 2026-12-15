@@ -65,7 +65,94 @@ function install(p){
 let db,indices={},stored=new Set(),busy=false;
 function database(){return db??=new Promise((yes,no)=>{let r=indexedDB.open('puma06files',1);r.onupgradeneeded=()=>r.result.createObjectStore('files');r.onsuccess=()=>yes(r.result);r.onerror=()=>no(r.error)})}
 async function io(k,v){let d=await database();return new Promise((ok,no)=>{let t=d.transaction('files',v?'readwrite':'readonly'),s=t.objectStore('files'),r=v?s.put(v,k):k?s.get(k):s.getAllKeys();t.oncomplete=()=>ok(r.result);t.onabort=()=>no(t.error)})}
-async function indexFiles(){let list=await io();let next={};for(let k of list.filter(k=>k.startsWith('zip:'))){let z=await io(k);for(let n of keys(z.map))next[n]=k}indices=next;stored=new Set(list)}
+let pieces=null,ready=new Set(),ranges=new Map()
+function rangeParts(start,len,size){
+ let a=[]
+ for(let i=Math.floor(start/size);i<=Math.floor((start+Math.max(len,1)-1)/size);i++)a.push(i)
+ return a
+}
+function mapPieces(){
+ ranges.clear()
+ if(!pieces)return
+ for(let [path,offset,len] of pieces.files){
+  const ids=rangeParts(offset,len,pieces.size)
+  ranges.set(path,{offset,len,ids})
+  if(ids.every(i=>ready.has(i)))indices[path]='parts'
+ }
+}
+async function fromParts(k){
+ const {offset,len,ids}=ranges.get(k),chunks=[]
+ for(const i of ids){
+  const blob=await io('part:'+i)
+  if(!blob)throw Error('Teil '+(i+1)+' fehlt. Bitte nachladen.')
+  const start=offset-i*pieces.size
+  chunks.push(blob.slice(Math.max(start,0),Math.max(0,start+len)))
+ }
+ const result=new Blob(chunks)
+ if(result.size!==len)throw Error('Quelle unvollständig.')
+ return result
+}
+function compactNumbers(nums){
+ let result=[]
+ for(let i=0;i<nums.length;i++){
+  const first=nums[i]
+  while(nums[i+1]===nums[i]+1)i++
+  result.push(first===nums[i]?first:first+'–'+nums[i])
+ }
+ return result.join(', ')
+}
+function partStatus(){
+ if(!pieces)return ''
+ let missing=pieces.hashes.flatMap((_,i)=>ready.has(i)?[]:[i+1])
+ let files=pieces.files.filter(([k])=>!k.startsWith('Text/')&&k!=='PuMa-06.json')
+ return ready.size+' von '+pieces.hashes.length+' Teilen · '+files.filter(([k])=>has(k)).length+' von '+files.length+' Originalen verfügbar.'+(missing.length?' Fehlende Teile: '+compactNumbers(missing)+'.':'')
+}
+function needPart(path){
+ const ids=ranges.get(path.normalize())?.ids.filter(i=>!ready.has(i)).map(i=>i+1)
+ return ids?.length?'Benötigt Teil '+compactNumbers(ids):'Noch nicht lokal'
+}
+async function putPart(z){
+ const p=JSON.parse(await (await unpack(z,'Paket.json')).text())
+ const {index:i,kind,size,hashes,files}=p
+ if(kind!=='puma-parts1'||!Number.isInteger(size)||size<=0||size>20000000||!Array.isArray(hashes)||hashes.length>500||!hashes.every(h=>/^[a-f0-9]{64}$/.test(h))||!Number.isInteger(i)||i<0||i>=hashes.length||!Array.isArray(files)||files.length>5000)throw Error('Teilformat unlesbar.')
+ let end=0,paths=new Set()
+ for(const [key,offset,len] of files){
+  if(typeof key!=='string'||!key||key.includes('../')||paths.has(key)||offset!==end||!Number.isInteger(len)||len<0||len>130000000)throw Error('Materialverzeichnis ungültig.')
+  end+=len;paths.add(key)
+ }
+ if(Math.ceil(end/size)!==hashes.length||files[0]?.[0]!=='PuMa-06.json'||files[0][2]>size)throw Error('Unvollständiger Index.')
+ const spec={size,hashes,files}
+ if(pieces&&JSON.stringify(pieces)!==JSON.stringify(spec))throw Error('Dieser Teil gehört zu einem anderen Materialpaket.')
+ const b=await unpack(z,'Daten')
+ const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await b.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('')
+ if(b.size!==Math.min(size,end-i*size)||hash!==hashes[i])throw Error('Teil '+(i+1)+' beschädigt. Bitte erneut laden.')
+ if(!pieces){await io('partsManifest',spec);pieces=spec}
+ if(!ready.has(i)){await io('part:'+i,b);ready.add(i)}
+ if(i===0&&(!extra.guides||!st.partsInstalled)){
+  const pack=JSON.parse(await b.slice(0,files[0][2]).text())
+  install(pack);st.partsInstalled=true;save()
+ }
+ msg('Lokaler Import · '+ready.size+' von '+hashes.length+' Teilen gespeichert. Bitte geöffnet lassen.')
+}
+async function readGroup(z,depth=0){
+ if(z.map['Paket.json']&&z.map.Daten){await putPart(z);return 1}
+ if(depth>1)return 0
+ let count=0
+ for(const n of keys(z.map)){
+  if(!/\.zip$/i.test(n)||n.includes('__MACOSX/')||base(n).startsWith('._'))continue
+  let file
+  if(z.map[n][2]>130000000&&z.map[n][3]===0){
+   const [pos,len]=z.map[n],v=await bytes(z.file,pos,pos+30),start=pos+30+v.getUint16(26,true)+v.getUint16(28,true)
+   file=z.file.slice(start,start+len)
+  }else file=await unpack(z,n)
+  count+=await readGroup({file,map:await zipIndex(file)},depth+1)
+ }
+ return count
+}
+
+async function indexFiles(){let list=await io();let next={};for(let k of list.filter(k=>k.startsWith('zip:'))){let z=await io(k);for(let n of keys(z.map))next[n]=k}pieces=list.includes('partsManifest')?await io('partsManifest'):null
+ready=new Set(list.filter(k=>k.startsWith('part:')).map(k=>Number(k.slice(5))))
+indices=next;stored=new Set(list);mapPieces()}
 const dec=new TextDecoder(),bytes=async(f,start,end)=>new DataView(await f.slice(start,end).arrayBuffer())
 async function zipIndex(f){
  let v=await bytes(f,-65557),i=v.byteLength-22;
@@ -93,11 +180,18 @@ async function unpack(z,k){
  return blob
 }
 async function importFile(f){
- if(busy)throw Error('Bitte warte auf den aktuellen Import.');busy=true;
+ await initialIndex;
+ if(lock)throw Error('Bitte neu laden, bevor du importierst.');if(busy)throw Error('Bitte warte auf den aktuellen Import.');busy=true;
  try{
  msg('Lese '+f.name+' …')
  if(!/\.zip$/i.test(f.name)){if(f.size>15000000)throw Error('Bitte ZIP oder JSON wählen.');install(JSON.parse((await f.text()).replace(/^\uFEFF/,'')));return}
  const map=await zipIndex(f),z={file:f.slice(0),map};let pack,tag
+ if(map['Paket.json']&&map.Daten||(!map['PuMa-06.json']&&keys(map).some(k=>/\.zip$/i.test(k))&&!keys(map).some(k=>k.startsWith('Text/')))){
+  try{
+   if(!await readGroup(z))throw Error('Keine PuMa-Teile gefunden. Beim Notion-Export Dateien und Bilder einschließen.')
+  }finally{mapPieces();draw()}
+  msg(partStatus());return
+ }
  if(map['PuMa-06.json']){pack=JSON.parse(await (await unpack(z,'PuMa-06.json')).text());validate(pack.subjects);tag='Start'}
  else if(keys(map).some(k=>k.startsWith('Text/'))&&keys(map).some(k=>k.startsWith('Marketing/')))tag='Vertiefung'
  else{
@@ -110,7 +204,7 @@ async function importFile(f){
  msg(tag+' gespeichert · '+summary()+' · '+keys(indices).filter(k=>!k.startsWith('Text/')&&k!=='PuMa-06.json').length+' Dateien')
  }catch(e){if(e instanceof SyntaxError)throw Error('Datei nicht erkannt. Bitte ein PuMa-ZIP oder Lernpaket wählen.');if(e.name==='QuotaExceededError')throw Error('Nicht genug lokaler Speicher. Nutze das kleine JSON-Paket.');throw e}finally{busy=false}
 }
-async function getBlob(path){let k=path.normalize();if(stored.has(k))return io(k);if(indices[k])return unpack(await io(indices[k]),k);throw Error('Datei fehlt lokal. Bitte passendes ZIP importieren.')}
+async function getBlob(path){let k=path.normalize();if(stored.has(k))return io(k);if(indices[k]==='parts')return fromParts(k);if(indices[k])return unpack(await io(indices[k]),k);throw Error('Datei fehlt lokal. Bitte passendes ZIP importieren.')}
 const has=k=>stored.has(k.normalize())||!!indices[k.normalize()]
 async function openFile(path){
  const b=await getBlob(path),n=base(path),ext=n.split('.').pop().toLowerCase();closePop()
@@ -125,7 +219,7 @@ async function reader(path,page=1){
 }
 function fileRow(n){
  let k=sub+'/'+n,available=has(k),text=has('Text/'+k+'.json');
- return '<div class="item"><b>'+E(base(n))+'</b>'+small(n.split('/').slice(0,-1).join(' · '))+row((available?btn(/\.pdf$|\.txt$|\.md$/i.test(n)?'Öffnen':'Herunterladen',()=>openFile(k)):small('Noch nicht lokal'))+(text?btn('Lesen & markieren',()=>reader(k)):''))+'</div>'
+ return '<div class="item"><b>'+E(base(n))+'</b>'+small(n.split('/').slice(0,-1).join(' · '))+row((available?btn(/\.pdf$|\.txt$|\.md$/i.test(n)?'Öffnen':'Herunterladen',()=>openFile(k)):small(needPart(k)))+(text?btn('Lesen & markieren',()=>reader(k)):''))+'</div>'
 }
 function files(){
  const k=guide.path&&sub+'/'+guide.path;
@@ -204,12 +298,12 @@ function start(t,m){
  if(t==='mock'){if(st.done.mock){msg('Bereits als abgegeben markiert. Plane jetzt die Auswertung.');return}pop(box('HTW · eigener Start',para(extra.mock[3])+small('Erst nach der echten Abgabe markieren.')+btn('Bereits abgegeben',()=>{st.done.mock=true;st.minutes[today()]=(st.minutes[today()]||0)+30;save();closePop();draw()})));return}
  st.busy={k:t.k,m,start:Date.now()};save();openLesson(t.s,t.l)
 }
-const intro=()=>box('Dein privater Lernraum',para('Wähle PuMa-Start.zip aus der Dateien-App. Deine Notizen und Lernunterlagen bleiben in diesem Browser.')+pick('Lernpaket wählen',importFile,'',true))
+const intro=()=>box('Dein privater Lernraum',para('Wähle den Notion-Export, PuMa-Teil 01 oder die JSON-Datei aus der Dateien-App. Deine Notizen und Lernunterlagen bleiben in diesem Browser.')+pick('Lernpaket wählen',importFile,'',true))
 function home(){
  if(!keys(data).length)return intro()
  let tasks=plan(),focus=tasks[0]
  let h=small(new Date().toLocaleDateString('de-DE',{weekday:'long',day:'numeric',month:'long'})+' · '+weekly(today())+' Min. verfügbar')
- if(!extra.guides)h+=box('Dein Update auf 0.6',small('Für Quellen, Aufgaben und Prüfungsdaten bitte einmal PuMa-Start.zip wählen.')+pick('Startpaket laden',importFile))
+ if(!extra.guides)h+=box('Dein Update auf 0.6.1',small('Wähle den Notion-Export, Teil 01 oder die JSON-Datei für Aufgaben und Prüfungsdaten.')+pick('Startpaket laden',importFile,'',true))
  if(st.breakUntil>Date.now())h+=box('Kurze Pause',para('Weiter ab '+new Date(st.breakUntil).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})+' Uhr. Steh kurz auf und schau in die Ferne.')+btn('Bereit',()=>{st.breakUntil=0;save();draw()}))
  if(!focus)return h+box('Für heute ist genug Zeit verplant',para('Gönn dir eine Pause. Du kannst dein Zeitbudget im Lernplan ändern.')+btn('Lernplan öffnen',()=>go(3)))
  const {t,m,name}=focus
@@ -314,7 +408,7 @@ function media(){
  if(!/^(audio|video)\//.test(f.type))throw Error('Bitte Audio oder Video auswählen.')
  let k='media:'+uid(),key=id;await io(k,f.slice(0,f.size,f.type));st.media[k]={name:f.name,id:key,type:f.type};save();draw()
  },'audio/*,video/*')+keys(st.media).map(k=>'<div class="item">'+btn(st.media[k].name,async()=>{let b=await io(k);if(!b)throw Error('Datei auf diesem Gerät nicht vorhanden.');let tag=b.type.startsWith('audio')?'audio':'video';closePop();url=URL.createObjectURL(b);pop(box(st.media[k].name,'<'+tag+' controls src="'+url+'"></'+tag+'>'+field('Was ist die Kernaussage? Welches Beispiel stützt sie?',st.media[k].recall,bind(st.media[k],'recall'))))})+small(st.media[k].id)+'</div>').join(''))+
- box('Lokale Materialien',small(keys(indices).filter(k=>!k.startsWith('Text/')).length+' Archiveinträge · PDF und Office-Dateien öffnen sich aus der jeweiligen Vorlesung.')+pick('Materialpakete laden',importFile,'',true)+fold('Datei suchen','<input placeholder="Dateiname" data-i="'+act(v=>{$('#matches').innerHTML=keys(indices).filter(k=>!k.startsWith('Text/')&&k.toLowerCase().includes(v.toLowerCase())).slice(0,30).map(k=>btn(base(k),()=>openFile(k))+small(k)).join('')})+'"><div id="matches"></div>'))
+ box('Lokale Materialien',para(partStatus())+small(keys(indices).filter(k=>!k.startsWith('Text/')&&k!=='PuMa-06.json'&&!k.endsWith('/')).length+' Originaldateien · PDF und Office-Dateien öffnen sich aus der jeweiligen Vorlesung.')+pick('Materialpakete laden',importFile,'',true)+fold('Datei suchen','<input placeholder="Dateiname" data-i="'+act(v=>{$('#matches').innerHTML=keys(indices).filter(k=>!k.startsWith('Text/')&&k!=='PuMa-06.json'&&!k.endsWith('/')&&k.toLowerCase().includes(v.toLowerCase())).slice(0,30).map(k=>btn(base(k),()=>openFile(k))+small(k)).join('')})+'"><div id="matches"></div>'))
 }
 function sizing(){
  pop(box('Darstellung prüfen',para('Die lokale Ansicht testet, ob die Bereiche bei schmalen Breiten über den sichtbaren Rand hinausragen.')+'<div id="results"></div>'))
@@ -332,7 +426,7 @@ function sizing(){
  css.rel='stylesheet';css.href='style.css?v=06';css.onload=run
  doc.body.innerHTML='<aside>'+document.querySelector('aside').innerHTML+'</aside><main></main>';doc.head.appendChild(css)
 }
-function settings(){return box('Import & Gerätewechsel',para(summary())+pick('ZIP oder JSON importieren',importFile,'',true)+small('Start enthält das Lernpaket. Vertiefung ergänzt die übrigen Quellen. Nutze auf einem neuen Gerät zuerst die Archive, anschließend die aktuelle Sicherung.')+row(primary('Sicherung exportieren',backup)+btn('Speicher schützen',async()=>{msg(await navigator.storage?.persist?.()?'Dauerhafter Speicher gewährt.':'Speicherschutz nicht gewährt. Sichere regelmäßig.') }))+
+function settings(){return box('Import & Gerätewechsel',para(summary())+pick('ZIP oder JSON importieren',importFile,'',true)+para(partStatus())+small('Wähle das gesamte Notion-Export-ZIP oder mehrere PuMa-Teile gleichzeitig. Teil 01 enthält die Lernplanung. Weitere Teile ergänzen deine Quellen. Halte den Tab geöffnet. Auf einem neuen Gerät zuletzt die Sicherung einlesen.')+row(primary('Sicherung exportieren',backup)+btn('Speicher schützen',async()=>{msg(await navigator.storage?.persist?.()?'Dauerhafter Speicher gewährt.':'Speicherschutz nicht gewährt. Sichere regelmäßig.') }))+
  para('Die Sicherung enthält Lernpaket, Antworten, Notizen, Skizzen und Lernstand. Binärdateien wie PDFs und Medien bitte separat aufbewahren. Sie werden nicht synchronisiert.')+small('Daten verbleiben in diesem Browserprofil. Websitedaten löschen entfernt auch den Lernstand. Die Sicherung ist unverschlüsselt, bewahre sie privat auf.'))+
  box('Installation',para('Safari → Teilen → Zum Home-Bildschirm. Prüfe dort den Datenbestand. Ein eigenes Browserprofil kann einen erneuten Import erfordern.')+small(navigator.serviceWorker?.controller?'Offline-Dienst aktiv. Vor Reisen offline testen.':'Nach dem ersten Online-Aufruf neu laden. Offline-Verfügbarkeit noch nicht bestätigt.'))+
  btn('Darstellung prüfen',sizing)+fold('Lernlogik & Grenzen',para('Fehler kommen nach bis zu drei Karten wieder. Neue Karten benötigen zwei Treffer. Danach gelten 1, 3, 7, 14, 28 und 45 Tage als veränderbare Entwicklungsannahme. Textaufgaben werden nach Selbstkontrolle neu terminiert. Keine automatische fachliche Bewertung. Die lokale Skizze ergänzt die Originale. Die Textansicht kann bei Scans unvollständig sein.'))
@@ -345,7 +439,7 @@ function draw(){
  if(lock)msg('Speicher nicht verfügbar oder Daten unlesbar. Nichts löschen. Änderungen werden nicht gespeichert.',true)
 }
 setup();draw()
-indexFiles().then(()=>{if(!busy&&!document.querySelector('textarea:focus,input:focus')&&!$('#modal').open)draw()}).catch(()=>msg('Lokale Materialablage nicht verfügbar. Einstellungen prüfen.',true))
+const initialIndex=indexFiles().then(()=>{if(!busy&&!document.querySelector('textarea:focus,input:focus')&&!$('#modal').open)draw()}).catch(()=>msg('Lokale Materialablage nicht verfügbar. Einstellungen prüfen.',true))
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>msg('Offline-Dienst nicht verfügbar.',true))
 window.addEventListener('storage',e=>{if(['puma06','puma01','pumaAll'].includes(e.key)){lock=true;msg('Anderer Tab wurde geändert. Lade diese Seite vor der nächsten Eingabe neu.',true)}})
 
