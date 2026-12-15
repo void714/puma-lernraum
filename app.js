@@ -1,0 +1,351 @@
+'use strict';
+const $=s=>document.querySelector(s), E=v=>String(v??'').replace(/[<>"'&]/g,k=>'&#'+k.charCodeAt(0)+';'),keys=Object.keys,vals=Object.values,base=s=>s.split('/').pop(),uid=()=>crypto.randomUUID(),iso=d=>new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10),today=()=>iso(new Date()),plus=(d,n)=>{let x=new Date(d+'T12:00:00');x.setDate(x.getDate()+n);return iso(x)},diff=(a,b)=>Math.round((Date.parse(a)-Date.parse(b))/86400000),date=d=>d?d.split('-').reverse().join('.'):'offen';
+let lock=false;
+function read(k,def={}){try{return JSON.parse(localStorage.getItem(k)||'null')??def}catch{lock=true;return def}}
+let old=read('puma01'),data=read('pumaAll'),extra=read('pumaExtras'),st=read('puma06'),tab=0,sub='',lesson='',id='',g={},guide={},url='',deck=[],shown=false,filterS='',filterL='',hard=false,limit=15,callbacks=[],ticket=0;
+const legacy=["01 Einführung","02 Management & Öffentlicher Sektor","03 Reformen","04 Finanzmanagement","05 Personalmanagement","06 Organisation, Struktur & Prozesse","07 Performance Management","08 Strategisches & Change Management","09 Führung","10 Conclusion","11 Fragestunde"];
+const G='Grundlagen PuMa',O='Organisationssoziologie',B='Buchführung',P='Organisationspsychologie',M='Marketing',Z='Zivilrecht',S='Schlüsselkompetenzen';
+const empty=()=>({questions:[],sources:[],original:[],goodnotes:[]});
+function setup(){
+ for(let k of ['notes','answers','logs','miss','limits','dates','picks','draw','pins','draft','custom','minutes','paused','busy','media','tasks'])st[k]??={};
+ st.cards??=[];st.qa??=[];st.done??={};st.week??=extra.week?.slice()||Array(7).fill(60);st.pause??=Math.max(1,Math.min(30,Number(old.pause)||5));
+ for(let k of legacy)if(old[k]||old.qa?.some(a=>a.g===k)){data[G]??={};data[G][k]??=empty()}
+ if(!keys(data).length&&keys(read('pumaPack')).length)data[G]=read('pumaPack');
+ if(!st.migrated){
+ for(let q of old.qa||[])st.qa.push({...q,source:'Bestand 0.5',key:uid()});
+ st.migrated=true;
+ }
+ function seed(key,s,l,q,a,source,level=0){if(!q||!a||st.cards.some(c=>c.key===key)||st.paused[key])return;st.cards.push({key,s,l,q,a,source,level,due:today(),miss:0})}
+ extra.cards?.forEach(([q,a],i)=>seed('old'+i,G,legacy[0],q,a,'Bestand 0.5 · Einführung',Math.min(1,old.round?.[i]||0)));
+ for(let s in data)for(let l in data[s]){let h=extra.guides?.[s+' / '+l];if(h?.card?.length&&!st.cards.some(c=>c.q===h.card[0]))seed('guide'+s+l,s,l,...h.card,'KI · '+base(h.path)+' S. '+h.page)}
+ sub=st.last?.[0]||keys(data)[0]||'';lesson=st.last?.[1]||'';selectCurrent()
+}
+function selectCurrent(){if(!Object.hasOwn(data,sub))sub=keys(data)[0]||'';let v=data[sub]||{};if(!Object.hasOwn(v,lesson))lesson=keys(v).find(l=>eligible(sub,l))||keys(v)[0]||'';g=v[lesson]||empty();id=sub+' / '+lesson;guide=extra.guides?.[id]||{}}
+function eligible(s,l){return !/^(00|Übersichten|06 Ohne|12 Klausurvorbereitung|01 Literatur|01 Gesetzbuch|16 04.02)/.test(l)&&!(s===O&&!data[s][l].questions.length)&&!(s===Z&&parseInt(l)>=12)&&!(s===B&&/^(02|04)/.test(l))}
+function msg(t,bad=false){let n=$('#msg');n.hidden=!t;n.className=bad?'bad':'';n.textContent=t;n.onclick=()=>n.hidden=true}
+function save(){try{if(lock)throw Error();localStorage.setItem('puma06',JSON.stringify(st));$('#save').textContent='Lokal gespeichert';return true}catch{$('#save').textContent='Nicht gespeichert';msg('Speichern blockiert. Exportiere eine Sicherung und prüfe den Speicherplatz. Keine Websitedaten löschen.',true);return false}}
+function act(fn){let i=callbacks.push(fn)-1;return i}
+const btn=(t,fn,c='')=>`<button class="${c}" data-b="${act(fn)}">${E(t)}</button>`,primary=(t,f)=>btn(t,f,'primary'),row=s=>'<div class="row">'+s+'</div>',box=(t,h)=>'<article><h2>'+E(t)+'</h2>'+h+'</article>',fold=(t,h,open=false)=>'<details '+(open?'open':'')+'><summary>'+E(t)+'</summary>'+h+'</details>',small=t=>'<small>'+E(t)+'</small>',para=t=>'<p class="pre">'+E(t)+'</p>',pick=(t,fn,accept='',many=false)=>`<label class="pick">${E(t)}<input type="file" accept="${accept}" ${many?'multiple':''} data-c="${act(async(_,e)=>{let files=[...e.files];e.value='';for(let f of files)await fn(f)})}"></label>`,
+sel=(label,items,v,fn)=>`<select aria-label="${E(label)}" data-c="${act(fn)}">${items.map(i=>`<option value="${E(i)}" ${i===v?'selected':''}>${E(i)}</option>`).join('')}</select>`,
+field=(label,v,fn,type='area')=>`<label>${E(label)}${type==='area'?`<textarea data-i="${act(fn)}">${E(v)}</textarea>`:`<input type="${type}" value="${E(v)}" data-${type==='text'?'i':'c'}="${act(fn)}">`}</label>`;
+for(let [event,k] of [['click','b'],['input','i'],['change','c']])document.addEventListener(event,async e=>{let el=e.target.closest('[data-'+k+']');if(el)try{await callbacks[el.dataset[k]](el.value,el)}catch(error){console.error(error);if($('#modal').open)closePop();msg(error.message||'Aktion fehlgeschlagen.',true)}})
+function closePop(){document.onselectionchange=null; $('#modal').close();$('#inside').replaceChildren();if(url)URL.revokeObjectURL(url);url=''}
+function pop(h){$('#inside').innerHTML=h;$('#modal').showModal();$('#modal').scrollTop=0}
+$('#close').onclick=closePop;$('#modal').oncancel=closePop;
+function go(n){tab=n;draw();window.scrollTo(0,0)}
+function openLesson(s,l){sub=s;lesson=l;selectCurrent();st.last=[sub,lesson];save();go(1)}
+function download(b,n){let a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=n;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
+const summary=()=>keys(data).length+' Fächer · '+vals(data).reduce((n,v)=>n+keys(v).length,0)+' Einträge';
+function backup(){download(new Blob([JSON.stringify({kind:'puma-backup6',data,old,extra,st})],{type:'application/json'}),'PuMa-Sicherung-'+today()+'.json')}
+function validate(y){
+ const valid=x=>x&&typeof x==='object'&&!Array.isArray(x)&&keys(x).length&&keys(x).every(k=>k.trim()&&!['__proto__','constructor','prototype'].includes(k))
+ const strings=a=>Array.isArray(a)&&a.every(x=>typeof x==='string')
+ if(!valid(y)||!vals(y).every(v=>valid(v)&&vals(v).every(h=>h&&[h.original,h.goodnotes,h.questions,h.sources??[]].every(strings))))throw Error('Keine gültigen Fächer. Das bisherige Paket bleibt erhalten.')
+}
+function install(p){
+ let restore=p?.kind==='puma-backup6',x=restore?p.extra:p?.kind==='private05'?p:p?.extra,y=restore?p.data:p?.kind==='private05'?data:p?.subjects||p;
+ if(y&&vals(y).length&&vals(y).every(v=>Array.isArray(v?.questions)))y={...data,[G]:{...data[G],...y}}
+ validate(y);
+ if(x&&(!Array.isArray(x.cards)||!x.cards.every(c=>Array.isArray(c)&&c.length===2)))throw Error('Ergänzung ungültig.')
+ if(restore&&(!p.st||!Array.isArray(p.st.cards)||!Array.isArray(p.st.qa)||!p.old))throw Error('Sicherung unvollständig.')
+ if(x?.week&&(!Array.isArray(x.week)||x.week.length!==7||x.week.some(n=>!Number.isInteger(n)||n<0||n>600)))throw Error('Zeitangaben ungültig.')
+ if(x?.guides)for(let h of vals(x.guides)){if(!h||h.path&&typeof h.path!=='string'||h.card&&!Array.isArray(h.card))throw Error('Ungültiger Quellenverweis')}
+ if(restore&&!confirm('Diese Sicherung ersetzt den Lernstand auf diesem Gerät. Eine lokale Kopie wird vorher angelegt. Fortfahren?'))return;
+ const prev=structuredClone({st,data,old,extra}),ks=['pumaAll','pumaExtras','puma01','puma06'],before=ks.map(k=>localStorage.getItem(k));
+ if(lock)throw Error('Lokaler Speicher blockiert.');
+ try{
+ if(restore){localStorage.setItem('pumaBeforeRestore',JSON.stringify(prev));st=p.st;old=p.old;localStorage.setItem('puma01',JSON.stringify(old))}
+ else if(keys(data).length){for(let [s,v] of Object.entries(data))for(let [l,h] of Object.entries(v))if(y[s]?.[l]&&h.questions.some((q,i)=>y[s][l].questions[i]!==q))throw Error('Abweichende Fragenreihenfolge. Import zum Schutz der Antworten gestoppt.')}
+ if(!restore&&x?.week&&!extra.week&&!st.changedWeek)st.week=x.week;data=restore?y:Object.fromEntries([...new Set([...keys(data),...keys(y)])].map(s=>[s,{...data[s],...y[s]}]));extra=x||extra;
+ localStorage.setItem('pumaAll',JSON.stringify(data));localStorage.setItem('pumaExtras',JSON.stringify(extra));setup();if(!save())throw Error('Speicher voll')
+ }catch(e){({data,old,extra,st}=prev);ks.forEach((k,i)=>before[i]===null?localStorage.removeItem(k):localStorage.setItem(k,before[i]));selectCurrent();throw e}
+ deck=[];shown=false;go(0);msg('Gespeichert · '+summary())
+}
+
+let db,indices={},stored=new Set(),busy=false;
+function database(){return db??=new Promise((yes,no)=>{let r=indexedDB.open('puma06files',1);r.onupgradeneeded=()=>r.result.createObjectStore('files');r.onsuccess=()=>yes(r.result);r.onerror=()=>no(r.error)})}
+async function io(k,v){let d=await database();return new Promise((ok,no)=>{let t=d.transaction('files',v?'readwrite':'readonly'),s=t.objectStore('files'),r=v?s.put(v,k):k?s.get(k):s.getAllKeys();t.oncomplete=()=>ok(r.result);t.onabort=()=>no(t.error)})}
+async function indexFiles(){let list=await io();let next={};for(let k of list.filter(k=>k.startsWith('zip:'))){let z=await io(k);for(let n of keys(z.map))next[n]=k}indices=next;stored=new Set(list)}
+const dec=new TextDecoder(),bytes=async(f,start,end)=>new DataView(await f.slice(start,end).arrayBuffer())
+async function zipIndex(f){
+ let v=await bytes(f,-65557),i=v.byteLength-22;
+ while(i>=0&&v.getUint32(i,true)!==0x06054b50)i--;
+ if(i<0)throw Error('ZIP unvollständig. Bitte erneut laden.')
+ let count=v.getUint16(i+10,true),at=v.getUint32(i+16,true),size=v.getUint32(i+12,true);
+ if(count>4000||size>4000000||at+size>f.size)throw Error('ZIP-Verzeichnis nicht unterstützt.')
+ let c=await bytes(f,at,at+size),j=0,map=Object.create(null);
+ for(let n=0;n<count;n++){
+ if(c.getUint32(j,true)!==0x02014b50)throw Error('Fehler im ZIP-Verzeichnis.')
+ let len=c.getUint16(j+28,true),key=dec.decode(new Uint8Array(c.buffer,j+46,len)).normalize();
+ if(c.getUint16(j+8,true)&1||!key||key.includes('..')&&key.split('/').includes('..'))throw Error('Verschlüsselte oder ungültige Einträge.');
+ map[key]=[c.getUint32(j+42,true),c.getUint32(j+20,true),c.getUint32(j+24,true),c.getUint16(j+10,true),c.getUint32(j+16,true)]
+ j+=46+len+c.getUint16(j+30,true)+c.getUint16(j+32,true)
+ }return map
+}
+const crcTable=Array.from({length:256},(_,c)=>{for(let i=0;i<8;i++)c=c&1?0xedb88320^(c>>>1):c>>>1;return c>>>0})
+async function unpack(z,k){
+ const [pos,len,total,method,crc]=z.map[k],v=await bytes(z.file,pos,pos+30);
+ if(v.getUint32(0,true)!==0x04034b50||total>130000000||len>130000000||![0,8].includes(method))throw Error('Datei ist zu groß oder nicht lesbar.')
+ let start=pos+30+v.getUint16(26,true)+v.getUint16(28,true),blob=z.file.slice(start,start+len)
+ if(method===8){let parts=[],n=0,reader=blob.stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();while(true){let {done,value}=await reader.read();if(done)break;n+=value.length;if(n>total){reader.cancel();throw Error('Größe ungültig')}parts.push(value)}blob=new Blob(parts)}
+ let c=-1;for(let x of new Uint8Array(await blob.arrayBuffer()))c=crcTable[(c^x)&255]^(c>>>8);
+ if(blob.size!==total||((c^-1)>>>0)!==crc)throw Error('Prüfsumme falsch. ZIP bitte erneut laden.')
+ return blob
+}
+async function importFile(f){
+ if(busy)throw Error('Bitte warte auf den aktuellen Import.');busy=true;
+ try{
+ msg('Lese '+f.name+' …')
+ if(!/\.zip$/i.test(f.name)){if(f.size>15000000)throw Error('Bitte ZIP oder JSON wählen.');install(JSON.parse((await f.text()).replace(/^\uFEFF/,'')));return}
+ const map=await zipIndex(f),z={file:f.slice(0),map};let pack,tag
+ if(map['PuMa-06.json']){pack=JSON.parse(await (await unpack(z,'PuMa-06.json')).text());validate(pack.subjects);tag='Start'}
+ else if(keys(map).some(k=>k.startsWith('Text/'))&&keys(map).some(k=>k.startsWith('Marketing/')))tag='Vertiefung'
+ else{
+ const best=keys(data).map(s=>[s,vals(data[s]).flatMap(g=>g.original.concat(g.goodnotes)).filter(n=>Object.hasOwn(map,n.normalize())).length]).sort((a,b)=>b[1]-a[1])[0];
+ if(!best?.[1])throw Error('Bitte zuerst PuMa-Start.zip importieren. Für einzelne PDFs öffne die passende Vorlesung.');
+ tag=best[0];z.map=Object.fromEntries(keys(map).map(k=>[tag+'/'+k,map[k]]))
+ }
+ msg('Speichere '+tag+' lokal … Bitte diesen Tab geöffnet lassen.')
+ await io('zip:'+tag,z);await indexFiles();if(pack)install(pack);else draw()
+ msg(tag+' gespeichert · '+summary()+' · '+keys(indices).filter(k=>!k.startsWith('Text/')&&k!=='PuMa-06.json').length+' Dateien')
+ }catch(e){if(e instanceof SyntaxError)throw Error('Datei nicht erkannt. Bitte ein PuMa-ZIP oder Lernpaket wählen.');if(e.name==='QuotaExceededError')throw Error('Nicht genug lokaler Speicher. Nutze das kleine JSON-Paket.');throw e}finally{busy=false}
+}
+async function getBlob(path){let k=path.normalize();if(stored.has(k))return io(k);if(indices[k])return unpack(await io(indices[k]),k);throw Error('Datei fehlt lokal. Bitte passendes ZIP importieren.')}
+const has=k=>stored.has(k.normalize())||!!indices[k.normalize()]
+async function openFile(path){
+ const b=await getBlob(path),n=base(path),ext=n.split('.').pop().toLowerCase();closePop()
+ if(['txt','md'].includes(ext)){pop(box(n,para(await b.text())));return}
+ if(ext!=='pdf'){download(b,n);return}
+ url=URL.createObjectURL(b.slice(0,b.size,'application/pdf'))
+ pop(box(n,`<a href="${url}" target="_blank" rel="noopener">PDF in eigenem Tab öffnen</a><iframe title="PDF" src="${url}"></iframe>`))
+}
+async function reader(path,page=1){
+ const pages=JSON.parse(await (await getBlob('Text/'+path+'.json')).text());let n=Math.max(1,Math.min(pages.length,page))
+ let selection='';const show=()=>{selection='';pop(box(base(path),row(btn('Zurück',()=>{if(n>1){n--;show()}})+small(n+' / '+pages.length)+btn('Weiter',()=>{if(n<pages.length){n++;show()}}))+field('Seite oder Folie',n,v=>{n=Math.max(1,Math.min(pages.length,Math.floor(+v)||1));show()},'number')+small('Extrahierter Text · Layout, Bilder und Handschrift im Original prüfen.')+'<div class="read">'+E(pages[n-1]||'Bildseite. Bitte Original öffnen.')+'</div>'+primary('Auswahl merken',()=>{let t=(window.getSelection()?.toString()||selection).trim();if(!t||!pages[n-1].includes(t)){alert('Markiere erst eine Textstelle auf dieser Seite.');return}(st.pins[id]??=[]).push({path,n,t});save();closePop();draw()})+btn('Original',()=>openFile(path))));document.onselectionchange=()=>{const t=window.getSelection()?.toString();if(t&&pages[n-1].includes(t))selection=t}};show()
+}
+function fileRow(n){
+ let k=sub+'/'+n,available=has(k),text=has('Text/'+k+'.json');
+ return '<div class="item"><b>'+E(base(n))+'</b>'+small(n.split('/').slice(0,-1).join(' · '))+row((available?btn(/\.pdf$|\.txt$|\.md$/i.test(n)?'Öffnen':'Herunterladen',()=>openFile(k)):small('Noch nicht lokal'))+(text?btn('Lesen & markieren',()=>reader(k)):''))+'</div>'
+}
+function files(){
+ const k=guide.path&&sub+'/'+guide.path;
+ return (k?row((has(k)?btn('Quelle öffnen',()=>openFile(k)):'')+(has('Text/'+k+'.json')?btn('S. '+guide.page+' lesen',()=>reader(k,parseInt(guide.page))):'')):'')+fold('Material · '+(g.original.length+g.goodnotes.length+(st.custom[id]?.length||0)),[...g.original,...g.goodnotes,...st.custom[id]||[]].map(fileRow).join('')+pick('Eigene PDF ergänzen',async f=>{
+ if(!(await f.slice(0,5).text()).startsWith('%PDF-'))throw Error('Bitte eine PDF auswählen.')
+ let n='Eigene Dateien/'+uid()+'/'+f.name;let key=id;await io((sub+'/'+n).normalize(),f.slice());(st.custom[key]??=[]).push(n);save();await indexFiles();draw()
+ },'.pdf',true))
+}
+
+const methods={
+ [G]:'Bearbeite eine Originalfrage ohne Vorlage. Nenne pro erwartetem Punkt einen eigenen präzisen Aspekt. Zeichne Zusammenhänge aus dem Kopf. Lass Exkurse aus.',
+ [O]:'Erkläre die nächste Katalogfrage 90 Sekunden frei. Welche Abgrenzung fehlt? Kontrolliere an den Vorlesungsfolien und korrigiere einen Satz.',
+ [P]:'Vergleiche zwei Konzepte nach Annahme, Wirkmechanismus und Grenze. Begründe eine konkrete Maßnahme in einer Behörde.',
+ [M]:'Beantworte einen Lerncheck und wende ihn auf einen neuen öffentlichen Träger an. Prüfe danach im HTW-Zwischentest, falls verfügbar.',
+ [Z]:'Arbeitsfolie zuerst. Prüfe einen Fall mit Obersatz, Definition, Subsumtion und Ergebnis. Gleiche mit der Kurslösung ab und ändere eine Tatsache.',
+ [B]:'Bearbeite drei Fälle ohne Lösung. Notiere Konten, Soll/Haben und Betrag. Vergleiche mit der Musterlösung und rechne einen Fehler neu.',
+ [S]:'Sprich frei zum Referat. Prüfe die Fundstelle einer Aussage. Wiederhole die schwächste Passage ohne Manuskript.'
+}
+const levels=['Ungeprüft','Erarbeitet','Frei abgerufen','Angewandt','Im Abstand bestätigt']
+function stats(k,d=today()){
+ const arr=st.logs[k]||[],last=arr.at(-1),past=arr.slice(0,-1).reverse().find(a=>a.d<last?.d)
+ let stage=last?.r||0
+ if(stage===3&&past?.r>=2&&diff(last.d,past.d)>=2&&last.exam&&last.score>=80)stage=4
+ const cut=k.indexOf(' / '),unit=data[k.slice(0,cut)]?.[k.slice(cut+3)],questions=unit?.questions||[]
+ const mastered=new Set(arr.filter(x=>x.r>=2).map(x=>x.task))
+ const covered=questions.filter(q=>mastered.has(q)).length
+ if(covered<questions.length)stage=Math.min(stage,2)
+ const due=last?plus(last.d,[1,1,3,6,12][stage]):d
+ return {stage,due,last,arr,covered,total:questions.length,gap:last?.r===0||last?.error&&last.r<2}
+}
+function end(s){return st.dates[s]??extra.dates?.[s]?.[0]??''}
+function weekly(d){return st.limits[d]??(st.holiday?330:st.week[new Date(d+'T12:00:00').getDay()])}
+function topics(d=today()){
+ let list=[]
+ for(let s of keys(data))for(let [i,l] of keys(data[s]).entries()){
+ let k=s+' / '+l,a=stats(k,d),days=end(s)?diff(end(s),d):90,miss=st.miss[k]
+ if(!miss&&(!eligible(s,l)||days<0&&s!==S))continue
+ if(s===B&&l.startsWith('05')&&days>17&&!miss)continue
+ const recent=vals(st.logs).flat().filter(x=>x.s===s&&diff(d,x.d)>=0&&diff(d,x.d)<4).length
+ const priority= (miss?100:0)+(a.last?(a.due<=d?32+Math.min(15,diff(d,a.due)):-45):10)+(a.gap?19:0)+Math.max(0,40-Math.max(days,0))*.9-recent*7+(extra.guides?.[k]?.q?5:0)+Math.min(4,data[s][l].questions.length*.3)-i*.48+(s===B&&l.startsWith('03')?9:0)+(s===O?6:0)+(s===S&&days>14?-13:0)+(s===G&&l.startsWith('07')?1:0)+(s===B&&days<=10&&l.startsWith('05')?18:0)+(s===S&&days<=7&&l.startsWith('03 KI')?18:0)
+ list.push({s,l,k,priority,...a})
+ }
+ return list.sort((a,b)=>b.priority-a.priority)
+}
+function task(s,l){
+ const k=s+' / '+l,guide=extra.guides?.[k]||{},a=stats(k),q=data[s][l].questions
+ if(st.tasks[k])return st.tasks[k]
+ if(a.gap)return a.last.task
+ if(guide.transfer&&a.last?.r===2&&a.last.task===guide.q)return guide.transfer
+ if(guide.q&&!a.last)return guide.q
+ if(q.length){const left=q.filter(t=>!a.arr.some(x=>x.task===t&&x.r>=2));if(left.length)return left[0];return q.slice().sort((x,y)=>a.arr.map(z=>z.task).lastIndexOf(x)-a.arr.map(z=>z.task).lastIndexOf(y))[0]}
+ let names=data[s][l].original.map(base).filter(n=>/pdf$/i.test(n)&&!/lösung/i.test(n))
+ if(s===B&&l.startsWith('03'))names=data[s][l].original.filter(n=>/Übung|Übung/.test(base(n))&&!/lösung/i.test(n)).map(base)
+ if(s===Z)names.sort((x,y)=>Number(!/Arbeit/.test(x))-Number(!/Arbeit/.test(y)))
+ return names.length?names[a.arr.length%names.length].replace(/\.pdf$/i,'')+' · '+(methods[s]||'Erkläre die Kernaussage.'):methods[s]||'Erkläre die Kernaussage und prüfe sie am Original.'
+}
+function plan(d=today()){
+ let remaining=Math.max(0,weekly(d)-(st.minutes[d]||0)),items=[],pause=Math.max(1,st.pause),used=new Set(),arr=topics(d).filter(x=>x.last?.d!==d)
+ let take=(name,m,t)=>{if(items.length&&items.at(-1).t&&remaining>=pause+5){items.push({name:'Pause',m:pause});remaining-=pause}if(remaining<5)return false;m=Math.min(m,remaining);remaining-=m;items.push({name,m,t});return true}
+ const mock=extra.mock
+ if(mock&&mock[1]<=d&&mock[2]>=d&&!st.done.mock&&remaining>=30)take('Marketing · HTW-Probeklausur',30,'mock')
+ if((dueCards(d).length)&&!st.done[d]&&remaining>=5)take('Wiederholung',Math.min(15,Math.max(5,Math.round(remaining/6))), 'review')
+ let custom=st.picks[d]
+ if(custom)arr.sort((a,b)=>Number(b.k===custom)-Number(a.k===custom))
+ if(new Date(d+'T12:00:00').getDay()===0&&!custom)arr.sort((a,b)=>Number(!!b.last)-Number(!!a.last))
+ while(remaining>=(items.length?pause+5:5)&&arr.length){
+ let i=arr.findIndex(x=>!used.has(x.s));if(i<0){used.clear();i=0}
+ let x=arr.splice(i,1)[0];used.add(x.s)
+ if(!take(x.s,weekly(d)<=75?20:35,x))break
+ if(remaining>=60&&items.length%6===5){items.push({name:'Pause',m:15});remaining-=15}
+ }
+ return items
+}
+function start(t,m){
+ if(t==='review'){st.reviewTime=m;filterS=filterL='';hard=false;deck=[];session=false;go(2);return}
+ if(t==='mock'){if(st.done.mock){msg('Bereits als abgegeben markiert. Plane jetzt die Auswertung.');return}pop(box('HTW · eigener Start',para(extra.mock[3])+small('Erst nach der echten Abgabe markieren.')+btn('Bereits abgegeben',()=>{st.done.mock=true;st.minutes[today()]=(st.minutes[today()]||0)+30;save();closePop();draw()})));return}
+ st.busy={k:t.k,m,start:Date.now()};save();openLesson(t.s,t.l)
+}
+const intro=()=>box('Dein privater Lernraum',para('Wähle PuMa-Start.zip aus der Dateien-App. Deine Notizen und Lernunterlagen bleiben in diesem Browser.')+pick('Lernpaket wählen',importFile,'',true))
+function home(){
+ if(!keys(data).length)return intro()
+ let tasks=plan(),focus=tasks[0]
+ let h=small(new Date().toLocaleDateString('de-DE',{weekday:'long',day:'numeric',month:'long'})+' · '+weekly(today())+' Min. verfügbar')
+ if(!extra.guides)h+=box('Dein Update auf 0.6',small('Für Quellen, Aufgaben und Prüfungsdaten bitte einmal PuMa-Start.zip wählen.')+pick('Startpaket laden',importFile))
+ if(st.breakUntil>Date.now())h+=box('Kurze Pause',para('Weiter ab '+new Date(st.breakUntil).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})+' Uhr. Steh kurz auf und schau in die Ferne.')+btn('Bereit',()=>{st.breakUntil=0;save();draw()}))
+ if(!focus)return h+box('Für heute ist genug Zeit verplant',para('Gönn dir eine Pause. Du kannst dein Zeitbudget im Lernplan ändern.')+btn('Lernplan öffnen',()=>go(3)))
+ const {t,m,name}=focus
+ h+=`<article class="hero"><div class="over">Jetzt · ${m} Min.</div><h2>${E(name)}</h2>${typeof t==='object'?small(t.l)+para(task(t.s,t.l)):para(t==='mock'?extra.mock[3]:'Erst antworten, dann aufdecken. Wiederhole besonders die unsicheren Karten.') }${btn('Jetzt starten',()=>start(t,m))}</article>`
+ if(tasks.length>1)h+=box('Danach',tasks.slice(1).map(({m,name,t})=>t?'<div class="item"><b>'+E(name)+' · '+m+' Min.</b>'+small(t.l||name)+(t.l?para(task(t.s,t.l)):'')+btn('Öffnen',()=>start(t,m))+'</div>':small('Pause · '+m+' Min.')).join(''))
+ const gaps=topics().filter(x=>x.gap||st.miss[x.k])
+ return h+row(btn('Zeit & Schwerpunkt',()=>go(3))+btn('Offene Fragen · '+st.qa.filter(q=>!q.a).length,()=>go(3)))+(gaps.length?fold('Noch unsicher · '+gaps.length,gaps.map(x=>para(x.k+' · '+(x.last?.error||'Nachholen'))).join('')):'')
+}
+function preview(){
+ let initial=st.logs;st.logs=structuredClone(initial)
+ try{return Array.from({length:8},(_,i)=>{let a=plus(today(),i),tasks=plan(a).filter(x=>x.t)
+ for(let x of tasks)if(x.t.k)(st.logs[x.t.k]??=[]).push({s:x.t.s,d:a,r:2})
+ return i?'<div class="item"><b>'+date(a)+' · '+weekly(a)+' Min.</b>'+small(tasks.map(x=>x.name+' '+(x.t.l||'')+' ('+x.m+' Min.)').join(' · ')||'Frei')+'</div>':''}).join('')}finally{st.logs=initial}
+}
+function planner(){
+ const d=today(),day=new Date().getDay(),choices=topics().map(t=>t.k)
+ return box('Zeit heute',field('Minuten inklusive Pausen',weekly(d),v=>{st.limits[d]=Math.max(0,Math.min(+v,480));save();draw()},'number')+sel('Schwerpunkt',['Automatisch',...choices],st.picks[d]||'Automatisch',v=>{st.picks[d]=v==='Automatisch'?'':v;save();draw()})+small('Fälligkeit, Fehler, nachzuholende Termine und Prüfungsnähe bestimmen die Reihenfolge. Sonntags werden bekannte Themen bevorzugt.')+btn('Tagesplan ansehen',()=>go(0)))+
+ fold('Wochenzeiten und Pausen',['Sonntag','Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag'].map((n,i)=>field(n+(extra.starts?.[i]?' ab '+extra.starts[i]:'')+' · Min.',st.week[i],v=>{st.changedWeek=true;st.week[i]=Math.max(0,Math.min(+v,480));save()},'number')).join('')+field('Kurze Pause in Minuten',st.pause,v=>{st.pause=Math.max(1,Math.min(+v,45));save()},'number')+btn(st.holiday?'Ferienmodus beenden':'Ferienmodus · 330 Min.',()=>{st.holiday=!st.holiday;save();draw()}))+
+ fold('Die nächsten sieben Tage',preview()+small('Vorschau bei erfolgreichem Abruf. Kartentermine und Probeklausur bleiben bis zur Erledigung sichtbar. Nach jedem Selbsttest wird neu geplant.'))+
+ box('Termine', (extra.mock?para('Probeklausur · Vorschlag '+date(extra.mock[1])+' · Frist '+date(extra.mock[2])+'\n'+extra.mock[3])+btn('Status prüfen',()=>start('mock')):'')+keys(data).sort((a,b)=>end(a).localeCompare(end(b))).map(s=>'<div class="item">'+field(s,end(s),v=>{st.dates[s]=v;save();draw()},'date')+small(st.dates[s]?'Eigene Eingabe':extra.dates?.[s]?.[1]||'Termin offen')+'</div>').join(''))+
+ box('Offene Fragen',st.qa.map((q,i)=>q.a?'':qaRow(q,i)).join('')||'Keine offenen Fragen.')+
+ box('Prüfungsstand',small('Selbsteinschätzung je letzter Aufgabe. Keine Notenprognose. Bestätigt erst nach erneutem Abruf an einem späteren Tag und mindestens 80 % im eigenen Anwendungstest. 80 % sind ein einstellbarer Trainingsvorschlag.'.replace('ein einstellbarer','ein'))+keys(data).map(s=>{let ts=topics().filter(x=>x.s===s);return fold(s+' · '+ts.filter(x=>x.stage===4).length+' von '+ts.length+' bestätigt',ts.map(x=>'<div class="item">'+btn(x.l,()=>openLesson(s,x.l))+small(levels[x.stage]+(x.total?' · '+x.covered+'/'+x.total+' frei beantwortet':'')+(x.last?' · '+date(x.due)+' · '+(x.last.error||''):'')+(st.miss[x.k]?' · nachholen':''))+'</div>').join(''))}).join(''))
+}
+
+function oldKey(){return sub===G?(legacy.find(k=>parseInt(k)===parseInt(lesson))||id):id}
+function bind(dict,k,defaultValue=''){return v=>{dict[k]=v;save()}}
+function answer(i){const k=oldKey()+'-uebung-'+i;return field(g.questions[i],st.answers[k]??old[k]??'',bind(st.answers,k))+small((sub===M?'KI-Formulierung zum Lerncheck · ':'')+(g.sources?.[i]||'Übungsfragen').replace(/ \/ ppt\/slides\/slide(\d+).xml/,' · Folie $1'))}
+function qaRow(q,i){
+ return '<div class="item">'+small(q.g+' · '+(q.topic||'Allgemein'))+para(q.q)+field('Antwort',q.a,bind(q,'a'))+sel('Herkunft',['Eigen','Dozent','KI','Bestand 0.5'],q.source||'Eigen',bind(q,'source'))+field('Fundstelle',q.ref,bind(q,'ref'),'text')+btn('Als Karte übernehmen',()=>editCard(null,q))+'</div>'
+}
+function qaForm(){
+ const k=id,d=st.draft[k]??={}
+ return field('Thema',d.topic,bind(d,'topic'),'text')+field('Meine Frage',d.q,bind(d,'q'))+field('Antwort, falls bekannt',d.a,bind(d,'a'))+sel('Herkunft',['Eigen','Dozent','KI'],d.source||'Eigen',bind(d,'source'))+field('Quelle oder Seite',d.ref,bind(d,'ref'),'text')+primary('Frage übernehmen',()=>{if(!d.q?.trim())throw Error('Bitte gib eine Frage ein.');st.qa.push({...d,g:id,key:uid()});delete st.draft[k];save();draw();msg('Zur Vorlesung hinzugefügt.')})+st.qa.map((q,i)=>[id,oldKey()].includes(q.g)?qaRow(q,i):'').join('')
+}
+function coach(d){
+ let i=d.step||0,prompt='Lass mich zuerst frei erklären. Stelle danach einzeln zwei kritische Rückfragen zu Fachsprache, Zusammenhängen und Anwendung. Warte jeweils auf mich. Prüfe erst danach anhand der von mir bereitgestellten Quelle. Trenne richtige Punkte, Lücken und Korrekturen. Erfinde keine Fundstelle. Thema: '+id+'. Aufgabe: '+task(sub,lesson)
+ const prompts=['Erkläre das Thema ohne Unterbrechung. Sprich frei oder nutze das Tastaturdiktat.','Welchen Schlüsselbegriff hast du verwendet? Grenze ihn vom ähnlichsten Begriff ab und begründe den Unterschied.','Welche Voraussetzung könntest du ändern, damit dein Ergebnis kippt? Nenne ein Gegenbeispiel.','Vergleiche deine Aussagen mit dem Original. Notiere den wichtigsten korrigierten Satz.']
+ return small('Lokaler Leitfaden ohne automatische KI-Bewertung. Für Sprache kannst du die Diktierfunktion deines Geräts verwenden.')+prompts.slice(0,i+1).map((t,j)=>field(t,d['talk'+j],bind(d,'talk'+j))).join('')+(i<3?btn(i===2?'Zur Selbstkontrolle':'Kritische Rückfrage',()=>{d.step=i+1;save();draw()}):btn('Erkenntnis in Notizen ergänzen',()=>{let k=oldKey();if(d.talk3){st.notes[k]=(st.notes[k]??old[k]??'')+'\n'+d.talk3;save();draw()}}))+fold('Mit ChatGPT vertiefen',para(prompt)+btn('Auftrag kopieren',async()=>{await navigator.clipboard.writeText(prompt);msg('Kopiert. Füge den Auftrag in ChatGPT ein und entscheide selbst, welche Quelle du teilst.')}))
+}
+function record(r,d){
+ const k=id,a=st.logs[k]??=[],m=st.busy.k===k&&iso(new Date(st.busy.start))===today()?st.busy.m:0
+ a.push({s:sub,d:today(),task:task(sub,lesson),r,error:d.error||'',score:d.score===''||d.score==null?null:+d.score,exam:d.score!==''&&d.score!=null,attempt:g.questions.includes(task(sub,lesson))?(st.answers[oldKey()+'-uebung-'+g.questions.indexOf(task(sub,lesson))]??old[oldKey()+'-uebung-'+g.questions.indexOf(task(sub,lesson))]??''):d.try||'',certainty:d.certainty,insight:d.talk3})
+ if(m){st.minutes[today()]=(st.minutes[today()]||0)+m+st.pause;st.breakUntil=Date.now()+st.pause*60000}
+ delete st.miss[k];delete st.tasks[k];st.busy={};st.draft['work'+k]={talk0:d.talk0,talk1:d.talk1,talk2:d.talk2,talk3:d.talk3};save();go(0);msg('Selbsttest gespeichert · nächste Prüfung ab '+date(stats(k).due))
+}
+function lessonView(){
+ if(!sub)return intro()
+ const d=st.draft['work'+id]??={},q=task(sub,lesson),a=stats(id),i=g.questions.indexOf(q),k=oldKey()
+ return box('Fach und Vorlesung',sel('Fach',keys(data),sub,s=>openLesson(s,''))+sel('Vorlesung',keys(data[sub]),lesson,l=>openLesson(sub,l))+row('<span class="pill">'+levels[a.stage]+'</span>'+btn(st.miss[id]?'Nachholen aufheben':'Nachholen',()=>{st.miss[id]=!st.miss[id];save();draw()})+btn('Karte anlegen',()=>editCard())))+
+ box('Dein Auftrag',clockUI()+small(st.busy.k===id?st.busy.m+' Min. · '+elapsed():'Lernvorschlag · KI')+para(q)+(q!==methods[sub]?small(methods[sub]):'')+(a.last?.error?small('Letzter Fehler · '+a.last.error):'')+(guide.note?'<p class="warn">'+E(guide.note)+'</p>':'')+(guide.path?small('Quelle · '+base(guide.path)+' · PDF-S. '+guide.page):'')+files()+fold('Auftrag anpassen',field('Eigene Aufgabe',st.tasks[id]||'',bind(st.tasks,id))+btn('Anwenden',()=>draw()))+
+ (i>=0?answer(i):field('Dein eigener Versuch',d.try,bind(d,'try')))+sel('Sicherheit vor dem Vergleich',['Sicherheit einschätzen','Unsicher','Ziemlich sicher','Sehr sicher'],d.certainty,bind(d,'certainty'))+
+ fold('Nach dem Versuch · Kontrolle',guide.a&&q===guide.q?small('KI-Lösungsvorschlag · keine offizielle Bewertung')+para(guide.a)+small('Transfer')+para(guide.transfer):para('Vergleiche mit der Originalquelle. Welche Aussage fehlt, welche ist ungenau? Prüfe deinen Lösungsweg an einem zweiten Beispiel.') )+
+ fold('Frei erklären & Rückfragen',coach(d),!!d.step)+fold('Fehler & Selbsttest',field('Was korrigierst du beim nächsten Versuch?',d.error,bind(d,'error'))+field('Klausurnaher Versuch · Prozent, optional',d.score,v=>{d.score=v===''?'':Math.max(0,Math.min(100,+v));save()},'number')+small('Bewerte nach dem Quellenvergleich. Der geplante Block gilt damit für heute als bearbeitet.')+row(['Noch unsicher','Mit Hilfe','Frei abgerufen','Neu angewandt'].map((t,j)=>btn(t,()=>record(j,d))).join(''))))+
+ box('Meine Notizen',field('Eigener Text',st.notes[k]??old[k]??'',bind(st.notes,k))+(st.pins[id]||[]).map(p=>'<div class="item"><mark>'+E(p.t)+'</mark>'+small(base(p.path)+' · S. '+p.n)+btn('Fundstelle',()=>reader(p.path,p.n))+'</div>').join('')+btn('Skizze mit Stift oder Finger',sketch)+fold('Fragen & Antworten · '+st.qa.filter(a=>[id,k].includes(a.g)).length,qaForm()))+
+ fold('Übungen und Lernchecks · '+g.questions.length,g.questions.map((q,j)=>i===j?small('Aktuelle Frage oben im Auftrag'):answer(j)).join('')||'Nutze die Fall- oder Anwendungsaufgabe im Auftrag.',true)+
+ fold('Bisherige Versuche',a.arr.slice().reverse().map(x=>'<div class="item">'+small(date(x.d)+' · '+levels[x.r]+' · '+(x.certainty||'')+(x.score!=null?' · '+x.score+' %':''))+para(x.task)+para(x.attempt)+para(x.error)+para(x.insight)+'</div>').join(''))
+}
+function clockUI(){
+ const active=st.busy.k===id
+ return row(btn(active?'Timer beenden':sub===S?'10-Minuten-Probe':'25-Minuten-Timer',()=>{st.busy=active?{}:{k:id,m:sub===S?10:25,start:Date.now()};save();draw()})+(active?'<b id="timer"></b>':''))
+}
+setInterval(()=>{let el=$('#timer');if(!el)return;let n=Math.max(0,Math.ceil(st.busy.m*60-(Date.now()-st.busy.start)/1000));el.textContent=n?Math.floor(n/60)+' min '+String(n%60).padStart(2,'0')+' s':'Zeit für die Kontrolle'},500)
+function elapsed(){let m=Math.floor((Date.now()-st.busy.start)/60000);return m>=st.busy.m?'Zeit für die Kontrolle':'Start um '+new Date(st.busy.start).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})}
+function sketch(){
+ const lines=st.draw[id]??=[]
+ pop(box('Skizze','<canvas width="1100" height="730"></canvas>'+btn('Letzter Strich zurück',()=>{lines.pop();save();paint()})))
+ let c=$('canvas'),ctx=c.getContext('2d'),active=false
+ function paint(){ctx.clearRect(0,0,1100,730);ctx.strokeStyle='#145957';ctx.lineWidth=3;ctx.lineCap='round';for(let line of lines){ctx.beginPath();for(let [x,y] of line)ctx.lineTo(x,y);ctx.stroke()}}
+ paint()
+ c.onpointerdown=e=>{if(active)return;active=e.pointerId;c.setPointerCapture(active);lines.push([]);c.onpointermove(e)}
+ c.onpointermove=e=>{if(active!==e.pointerId)return;let r=c.getBoundingClientRect();lines.at(-1).push([Math.round((e.clientX-r.left)*1100/r.width),Math.round((e.clientY-r.top)*730/r.height)]);paint()}
+ c.onpointerup=c.onpointercancel=e=>{if(active===e.pointerId){active=false;save()}}
+}
+function dueCards(d=today()){return st.cards.filter(c=>c.due<=d).sort((a,b)=>a.due.localeCompare(b.due)||b.miss-a.miss)}
+function editCard(c,q){
+ const obj={...(c||{s:sub,l:lesson,level:0,due:today(),miss:0,key:uid(),q:q?.q||'',a:q?.a||'',source:q?.ref||q?.source||'Eigene Karte'})}
+ if(q){for(let s of keys(data))for(let l of keys(data[s]))if(q.g===s+' / '+l||s===G&&q.g===l){obj.s=s;obj.l=l}}
+ pop(box('Karte · '+obj.s,field('Frage',obj.q,v=>obj.q=v)+field('Kurze Antwort',obj.a,v=>obj.a=v)+field('Hinweis oder Eselsbrücke',obj.hint,v=>obj.hint=v,'text')+field('Quelle',obj.source,v=>obj.source=v,'text')+row(primary('Speichern',()=>{if(!obj.q.trim()||!obj.a.trim())return alert('Frage und Antwort fehlen.');if(c)Object.assign(c,obj);else st.cards.push(obj);save();closePop();draw()})+(c?btn('Löschen',()=>{if(confirm('Karte wirklich löschen?')){st.paused[c.key]=true;st.cards=st.cards.filter(a=>a!==c);deck=deck.filter(a=>a!==c);save();closePop();draw()}},'danger'):''))))
+}
+let session=false,turns=0
+function resetRound(){deck=[];shown=false;session=false;turns=0;draw()}
+function grade(ok){
+ const c=deck.shift();turns++;shown=false
+ if(!ok){c.miss++;c.level=0;c.once=false;c.due=today();deck.splice(Math.min(3,deck.length),0,c)}
+ else if(c.level===0&&!c.once){c.once=true;deck.push(c)}
+ else{c.once=false;c.level=Math.min(6,c.level+1);c.due=plus(today(),[0,1,3,7,14,28,45][c.level])}
+ if(turns>=24)deck=[]
+ if(!deck.length){st.done[today()]=true;st.minutes[today()]=(st.minutes[today()]||0)+(st.reviewTime||Math.min(15,Math.ceil(turns*.6)))+st.pause;st.reviewTime=0;st.breakUntil=Date.now()+st.pause*60000}
+ save();draw()
+}
+function review(){
+ const matches=c=>(!filterS||filterS===c.s)&&(!filterL||filterL===c.l)&&(!hard||c.miss>0&&c.level<3)
+ const due=dueCards().filter(matches),c=deck[0]
+ let h=box('Kartenrunde',row(sel('Fach',['Alle Fächer',...keys(data)],filterS,v=>{filterS=v==='Alle Fächer'?'':v;filterL='';resetRound()})+sel('Vorlesung',['Alle Vorlesungen',...new Set(st.cards.filter(x=>!filterS||x.s===filterS).map(x=>x.l))],filterL,v=>{filterL=v==='Alle Vorlesungen'?'':v;resetRound()}))+btn(hard?'Nur schwierige ✓':'Schwierige Karten',()=>{hard=!hard;resetRound()})+small(due.length+' fällig · bis zu 15 Karten und 24 Antworten pro Runde'))
+ if(c)h+=box(c.q,small(c.s+' · '+c.l)+(c.hint?fold('Hinweis',para(c.hint)):'')+(shown?para(c.a)+small(c.source)+row(btn('Nicht gewusst',()=>grade(false))+primary('Gewusst',()=>grade(true))):primary('Antwort anzeigen',()=>{shown=true;draw()})))
+ else h+=box(session?'Runde beendet':due.length?'Aus dem Gedächtnis':'Keine fälligen Karten',due.length?primary(session?'Weitere Runde':'Runde starten',()=>{deck=due.slice(0,limit);turns=0;shown=false;session=true;draw()}):small('Wähle eine fällige Anwendung oder erstelle eine kurze Karte in der Vorlesung.'))
+ return h+fold('Karten bearbeiten',st.cards.filter(matches).map(a=>'<div class="item">'+btn(a.q,()=>editCard(a))+small(a.s+' · '+a.l+' · '+date(a.due))+'</div>').join(''))+box('Fällige Anwendungen',topics().filter(a=>a.last&&a.due<=today()).slice(0,6).map(a=>btn(a.k,()=>openLesson(a.s,a.l))).join('')||small('Aktuell keine.'))
+}
+
+function media(){
+ return box('Podcast oder Video',small('Lokal speichern und mit der aktuellen Vorlesung verbinden.')+para(id)+pick('Audio oder Video wählen',async f=>{
+ if(!/^(audio|video)\//.test(f.type))throw Error('Bitte Audio oder Video auswählen.')
+ let k='media:'+uid(),key=id;await io(k,f.slice(0,f.size,f.type));st.media[k]={name:f.name,id:key,type:f.type};save();draw()
+ },'audio/*,video/*')+keys(st.media).map(k=>'<div class="item">'+btn(st.media[k].name,async()=>{let b=await io(k);if(!b)throw Error('Datei auf diesem Gerät nicht vorhanden.');let tag=b.type.startsWith('audio')?'audio':'video';closePop();url=URL.createObjectURL(b);pop(box(st.media[k].name,'<'+tag+' controls src="'+url+'"></'+tag+'>'+field('Was ist die Kernaussage? Welches Beispiel stützt sie?',st.media[k].recall,bind(st.media[k],'recall'))))})+small(st.media[k].id)+'</div>').join(''))+
+ box('Lokale Materialien',small(keys(indices).filter(k=>!k.startsWith('Text/')).length+' Archiveinträge · PDF und Office-Dateien öffnen sich aus der jeweiligen Vorlesung.')+pick('Materialpakete laden',importFile,'',true)+fold('Datei suchen','<input placeholder="Dateiname" data-i="'+act(v=>{$('#matches').innerHTML=keys(indices).filter(k=>!k.startsWith('Text/')&&k.toLowerCase().includes(v.toLowerCase())).slice(0,30).map(k=>btn(base(k),()=>openFile(k))+small(k)).join('')})+'"><div id="matches"></div>'))
+}
+function sizing(){
+ pop(box('Darstellung prüfen',para('Die lokale Ansicht testet, ob die Bereiche bei schmalen Breiten über den sichtbaren Rand hinausragen.')+'<div id="results"></div>'))
+ let app=$('#app'),v=document.createElement('iframe');v.title='Lokale Layoutprüfung';v.style='position:fixed;left:-5000px;top:0;height:830px;width:390px;max-width:none;visibility:hidden'
+ $('#inside').appendChild(v)
+ const run=async()=>{let doc=v.contentDocument, target=doc.querySelector('main')
+ let saved=callbacks.slice(),html=[home,lessonView,review,planner,media,settings].map((fn,i)=>'<h1>'+tabs[i]+'</h1>'+fn());callbacks=saved
+ for(let width of [375,820,1024]){
+ v.style.width=width+'px';let failures=[]
+ html.forEach((h,i)=>{target.innerHTML=h;if(doc.documentElement.scrollWidth>doc.documentElement.clientWidth+1)failures.push(tabs[i])})
+ $('#results').innerHTML+=para(width+' px · '+(failures.length?'Überbreite bei '+failures.join(', '):'6 von 6 Ansichten ohne Überbreite'))
+ }
+ v.remove()}
+ const doc=v.contentDocument,css=doc.createElement('link')
+ css.rel='stylesheet';css.href='style.css?v=06';css.onload=run
+ doc.body.innerHTML='<aside>'+document.querySelector('aside').innerHTML+'</aside><main></main>';doc.head.appendChild(css)
+}
+function settings(){return box('Import & Gerätewechsel',para(summary())+pick('ZIP oder JSON importieren',importFile,'',true)+small('Start enthält das Lernpaket. Vertiefung ergänzt die übrigen Quellen. Nutze auf einem neuen Gerät zuerst die Archive, anschließend die aktuelle Sicherung.')+row(primary('Sicherung exportieren',backup)+btn('Speicher schützen',async()=>{msg(await navigator.storage?.persist?.()?'Dauerhafter Speicher gewährt.':'Speicherschutz nicht gewährt. Sichere regelmäßig.') }))+
+ para('Die Sicherung enthält Lernpaket, Antworten, Notizen, Skizzen und Lernstand. Binärdateien wie PDFs und Medien bitte separat aufbewahren. Sie werden nicht synchronisiert.')+small('Daten verbleiben in diesem Browserprofil. Websitedaten löschen entfernt auch den Lernstand. Die Sicherung ist unverschlüsselt, bewahre sie privat auf.'))+
+ box('Installation',para('Safari → Teilen → Zum Home-Bildschirm. Prüfe dort den Datenbestand. Ein eigenes Browserprofil kann einen erneuten Import erfordern.')+small(navigator.serviceWorker?.controller?'Offline-Dienst aktiv. Vor Reisen offline testen.':'Nach dem ersten Online-Aufruf neu laden. Offline-Verfügbarkeit noch nicht bestätigt.'))+
+ btn('Darstellung prüfen',sizing)+fold('Lernlogik & Grenzen',para('Fehler kommen nach bis zu drei Karten wieder. Neue Karten benötigen zwei Treffer. Danach gelten 1, 3, 7, 14, 28 und 45 Tage als veränderbare Entwicklungsannahme. Textaufgaben werden nach Selbstkontrolle neu terminiert. Keine automatische fachliche Bewertung. Die lokale Skizze ergänzt die Originale. Die Textansicht kann bei Scans unvollständig sein.'))
+}
+const tabs=['Heute','Fächer','Wiederholen','Lernplan','Mediathek','Einstellungen'],icons=['M3 11 12 3 21 11V21H15V14H9V21H3Z','M3 4Q9 3 12 6Q15 3 21 4V20Q15 19 12 21Q9 19 3 20ZM12 6V21','M3 11A9 9 0 1 1 6 19M3 4V11H10','M3 6H21V21H3ZM7 3V8M17 3V8M3 11H21M7 15H11','M3 4H21V20H3ZM10 8L16 12L10 16Z','M3 7H8M13 7H21M3 17H12M17 17H21M8 5H13V9H8ZM12 15H17V19H12Z']
+function draw(){
+ callbacks=[];$('#msg').hidden=true
+ $('nav').innerHTML=tabs.map((x,j)=>`<button data-b="${act(()=>go(j))}" class="${tab===j?'on':''}" aria-current="${tab===j?'page':'false'}"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="${icons[j]}"/></svg>${x}</button>`).join('')
+ $('#app').innerHTML='<h1>'+tabs[tab]+'</h1>'+[home,lessonView,review,planner,media,settings][tab]()
+ if(lock)msg('Speicher nicht verfügbar oder Daten unlesbar. Nichts löschen. Änderungen werden nicht gespeichert.',true)
+}
+setup();draw()
+indexFiles().then(()=>{if(!busy&&!document.querySelector('textarea:focus,input:focus')&&!$('#modal').open)draw()}).catch(()=>msg('Lokale Materialablage nicht verfügbar. Einstellungen prüfen.',true))
+if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>msg('Offline-Dienst nicht verfügbar.',true))
+window.addEventListener('storage',e=>{if(['puma06','puma01','pumaAll'].includes(e.key)){lock=true;msg('Anderer Tab wurde geändert. Lade diese Seite vor der nächsten Eingabe neu.',true)}})
+
