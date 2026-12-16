@@ -21,7 +21,7 @@ function setup(){
  sub=st.last?.[0]||keys(data)[0]||'';lesson=st.last?.[1]||'';selectCurrent()
 }
 function eligible(s,l){return !/^(00|Übersichten|06 Ohne|12 Klausurvorbereitung|01 Literatur|01 Gesetzbuch|16 04.02)/.test(l)&&!(s===Z&&parseInt(l)>=12)&&!(s===B&&/^(02|04)/.test(l))}
-function phaseOf(k){return st.flow?.[k]?.phase??0}
+function phaseOf(k){const f=st.flow?.[k];return f?.finished?4:f?.phase??0}
 function lessonChoices(s){const units=keys(data[s]||{}).filter(l=>eligible(s,l));let i=units.findIndex(l=>phaseOf(s+' / '+l)<4);return i<0?units:units.slice(0,i+1)}
 function selectCurrent(){if(!Object.hasOwn(data,sub))sub=keys(data)[0]||'';let v=data[sub]||{};if(!lessonChoices(sub).includes(lesson))lesson=lessonChoices(sub)[0]||'';g=v[lesson]||empty();id=sub+' / '+lesson;guide=extra.guides?.[id]||{}}
 function msg(t,bad=false){let n=$('#msg');n.hidden=!t;n.className=bad?'bad':'';n.textContent=t;n.onclick=()=>n.hidden=true}
@@ -278,6 +278,10 @@ function task(s,l){
  if(s===Z)names.sort((x,y)=>Number(!/Arbeit/.test(x))-Number(!/Arbeit/.test(y)))
  return names.length?names[a.arr.length%names.length].replace(/\.pdf$/i,'')+' · '+(methods[s]||'Erkläre die Kernaussage.'):methods[s]||'Erkläre die Kernaussage und prüfe sie am Original.'
 }
+function planInstruction(s,l){
+ const p=phaseOf(s+' / '+l);
+ return ['Erarbeite die Originalquelle und notiere die Kerngedanken.','Erkläre das Thema frei in eigenen Worten.','Rufe das Wissen ohne Unterlagen ab.','Wende das Wissen auf eine Aufgabe an.','Wiederhole das Thema und prüfe deinen Abruf.'][p]||'Erarbeite die Originalquelle.'
+}
 function plan(d=today()){
  let remaining=Math.max(0,weekly(d)-(st.minutes[d]||0)),items=[],pause=Math.max(1,st.pause),used=new Set(),arr=topics(d).filter(x=>x.last?.d!==d)
  let take=(name,m,t)=>{if(items.length&&items.at(-1).t&&remaining>=pause+5){items.push({name:'Pause',m:pause});remaining-=pause}if(remaining<5)return false;m=Math.min(m,remaining);remaining-=m;items.push({name,m,t});return true}
@@ -298,7 +302,7 @@ function plan(d=today()){
 function start(t,m){
  if(t==='review'){st.reviewTime=m;filterS=filterL='';hard=false;deck=[];session=false;go(2);return}
  if(t==='mock'){if(st.done.mock){msg('Bereits als abgegeben markiert. Plane jetzt die Auswertung.');return}pop(box('HTW · eigener Start',para(extra.mock[3])+small('Erst nach der echten Abgabe markieren.')+btn('Bereits abgegeben',()=>{st.done.mock=true;st.minutes[today()]=(st.minutes[today()]||0)+30;save();closePop();draw()})));return}
- st.busy={k:t.k,m,start:Date.now()};save();openLesson(t.s,t.l)
+ st.busy={k:t.k,m,start:Date.now()};if(phaseOf(t.k)===4){const f=flowFor(t.k);f.finished=true;f.phase=1;f.explain=f.recall=f.transfer=''}save();openLesson(t.s,t.l)
 }
 const intro=()=>box('Dein privater Lernraum',para('Wähle den Notion-Export, PuMa-Teil 01 oder die JSON-Datei aus der Dateien-App. Deine Notizen und Lernunterlagen bleiben in diesem Browser.')+pick('Lernpaket wählen',importFile,'',true))
 function home(){
@@ -309,8 +313,8 @@ function home(){
  if(st.breakUntil>Date.now())h+=box('Kurze Pause',para('Weiter ab '+new Date(st.breakUntil).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})+' Uhr. Steh kurz auf und schau in die Ferne.')+btn('Bereit',()=>{st.breakUntil=0;save();draw()}))
  if(!focus)return h+box('Für heute ist genug Zeit verplant',para('Gönn dir eine Pause. Du kannst dein Zeitbudget im Lernplan ändern.')+btn('Lernplan öffnen',()=>go(3)))
  const {t,m,name}=focus
- h+=`<article class="hero"><div class="over">Jetzt · ${m} Min.</div><h2>${E(name)}</h2>${typeof t==='object'?small(t.l)+para(task(t.s,t.l)):para(t==='mock'?extra.mock[3]:'Erst antworten, dann aufdecken. Wiederhole besonders die unsicheren Karten.') }${btn('Jetzt starten',()=>start(t,m))}</article>`
- if(tasks.length>1)h+=box('Danach',tasks.slice(1).map(({m,name,t})=>t?'<div class="item"><b>'+E(name)+' · '+m+' Min.</b>'+small(t.l||name)+(t.l?para(task(t.s,t.l)):'')+btn('Öffnen',()=>start(t,m))+'</div>':small('Pause · '+m+' Min.')).join(''))
+ h+=`<article class="hero"><div class="over">Jetzt · ${m} Min.</div><h2>${E(name)}</h2>${typeof t==='object'?small(t.l)+para(planInstruction(t.s,t.l)):para(t==='mock'?extra.mock[3]:'Erst antworten, dann aufdecken. Wiederhole besonders die unsicheren Karten.') }${btn('Jetzt starten',()=>start(t,m))}</article>`
+ if(tasks.length>1)h+=box('Danach',tasks.slice(1).map(({m,name,t})=>t?'<div class="item"><b>'+E(name)+' · '+m+' Min.</b>'+small(t.l||name)+(t.l?para(planInstruction(t.s,t.l)):'')+btn('Öffnen',()=>start(t,m))+'</div>':small('Pause · '+m+' Min.')).join(''))
  const gaps=topics().filter(x=>x.gap||st.miss[x.k])
  return h+row(btn('Zeit & Schwerpunkt',()=>go(3))+btn('Offene Fragen · '+st.qa.filter(q=>!q.a).length,()=>go(3)))+(gaps.length?fold('Noch unsicher · '+gaps.length,gaps.map(x=>para(x.k+' · '+(x.last?.error||'Nachholen'))).join('')):'')
 }
@@ -335,7 +339,7 @@ const flowFor=k=>st.flow[k]??=( {phase:0,explain:'',recall:'',transfer:''} );
 const flowNames=['Erarbeiten','Frei erklären','Abrufen','Anwenden','Festigen'];
 function flowStepper(f){return '<ol class="flow-steps" aria-label="Lernablauf">'+flowNames.map((x,i)=>'<li class="'+(i===f.phase?'current':i<f.phase?'complete':'')+'">'+(i<f.phase?'✓ ':'')+E(x)+'</li>').join('')+'</ol>'}
 function firstSource(){const a=[...g.goodnotes,...g.original].filter(n=>/\.(pdf|pptx?|md|txt)$/i.test(n)&&!/übersicht|verzeichnis/i.test(n));return a.find(n=>/goodnotes/i.test(n))||a.find(n=>/\.pdf$/i.test(n)&&!/lösung|musterlösung/i.test(n))||a[0]||''}
-function phaseAdvance(f,to){if(to===1&&f.phase===4){f.explain='';f.recall='';f.transfer=''}f.phase=to;save();draw();window.scrollTo(0,0)}
+function phaseAdvance(f,to){if(to===1&&f.phase===4){f.finished=true;f.explain='';f.recall='';f.transfer=''}if(to===4)f.finished=true;f.phase=to;save();draw();window.scrollTo(0,0)}
 function bind(dict,k,defaultValue=''){return v=>{dict[k]=v;save()}}
 function answer(i){const k=oldKey()+'-uebung-'+i;return field(g.questions[i],st.answers[k]??old[k]??'',bind(st.answers,k))+small((sub===M?'KI-Formulierung zum Lerncheck · ':'')+(g.sources?.[i]||'Übungsfragen').replace(/ \/ ppt\/slides\/slide(\d+).xml/,' · Folie $1'))}
 function qaRow(q,i){
@@ -407,7 +411,7 @@ function sketch(){
  c.onpointermove=e=>{if(active!==e.pointerId)return;let r=c.getBoundingClientRect();lines.at(-1).push([Math.round((e.clientX-r.left)*1100/r.width),Math.round((e.clientY-r.top)*730/r.height)]);paint()}
  c.onpointerup=c.onpointercancel=e=>{if(active===e.pointerId){active=false;save()}}
 }
-function dueCards(d=today()){return st.cards.filter(c=>c.due<=d).sort((a,b)=>a.due.localeCompare(b.due)||b.miss-a.miss)}
+function dueCards(d=today()){return st.cards.filter(c=>c.due<=d&&phaseOf(c.s+' / '+c.l)===4).sort((a,b)=>a.due.localeCompare(b.due)||b.miss-a.miss)}
 function editCard(c,q){
  const obj={...(c||{s:sub,l:lesson,level:0,due:today(),miss:0,key:uid(),q:q?.q||'',a:q?.a||'',source:q?.ref||q?.source||'Eigene Karte'})}
  if(q){for(let s of keys(data))for(let l of keys(data[s]))if(q.g===s+' / '+l||s===G&&q.g===l){obj.s=s;obj.l=l}}
