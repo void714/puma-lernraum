@@ -8,7 +8,7 @@ const G='Grundlagen PuMa',O='Organisationssoziologie',B='Buchführung',P='Organi
 const empty=()=>({questions:[],sources:[],original:[],goodnotes:[]});
 function setup(){
  for(let k of ['notes','answers','logs','miss','limits','dates','picks','draw','pins','draft','custom','minutes','paused','busy','media','tasks'])st[k]??={};
- st.cards??=[];st.qa??=[];st.done??={};st.week??=extra.week?.slice()||Array(7).fill(60);st.pause??=Math.max(1,Math.min(30,Number(old.pause)||5));
+ st.cards??=[];st.qa??=[];st.done??={};st.flow??={};st.week??=extra.week?.slice()||Array(7).fill(60);st.pause??=Math.max(1,Math.min(30,Number(old.pause)||5));
  for(let k of legacy)if(old[k]||old.qa?.some(a=>a.g===k)){data[G]??={};data[G][k]??=empty()}
  if(!keys(data).length&&keys(read('pumaPack')).length)data[G]=read('pumaPack');
  if(!st.migrated){
@@ -20,8 +20,10 @@ function setup(){
  for(let s in data)for(let l in data[s]){let h=extra.guides?.[s+' / '+l];if(h?.card?.length&&!st.cards.some(c=>c.q===h.card[0]))seed('guide'+s+l,s,l,...h.card,'KI · '+base(h.path)+' S. '+h.page)}
  sub=st.last?.[0]||keys(data)[0]||'';lesson=st.last?.[1]||'';selectCurrent()
 }
-function selectCurrent(){if(!Object.hasOwn(data,sub))sub=keys(data)[0]||'';let v=data[sub]||{};if(!Object.hasOwn(v,lesson))lesson=keys(v).find(l=>eligible(sub,l))||keys(v)[0]||'';g=v[lesson]||empty();id=sub+' / '+lesson;guide=extra.guides?.[id]||{}}
-function eligible(s,l){return !/^(00|Übersichten|06 Ohne|12 Klausurvorbereitung|01 Literatur|01 Gesetzbuch|16 04.02)/.test(l)&&!(s===O&&!data[s][l].questions.length)&&!(s===Z&&parseInt(l)>=12)&&!(s===B&&/^(02|04)/.test(l))}
+function eligible(s,l){return !/^(00|Übersichten|06 Ohne|12 Klausurvorbereitung|01 Literatur|01 Gesetzbuch|16 04.02)/.test(l)&&!(s===Z&&parseInt(l)>=12)&&!(s===B&&/^(02|04)/.test(l))}
+function phaseOf(k){return st.flow?.[k]?.phase??0}
+function lessonChoices(s){const units=keys(data[s]||{}).filter(l=>eligible(s,l));let i=units.findIndex(l=>phaseOf(s+' / '+l)<4);return i<0?units:units.slice(0,i+1)}
+function selectCurrent(){if(!Object.hasOwn(data,sub))sub=keys(data)[0]||'';let v=data[sub]||{};if(!lessonChoices(sub).includes(lesson))lesson=lessonChoices(sub)[0]||'';g=v[lesson]||empty();id=sub+' / '+lesson;guide=extra.guides?.[id]||{}}
 function msg(t,bad=false){let n=$('#msg');n.hidden=!t;n.className=bad?'bad':'';n.textContent=t;n.onclick=()=>n.hidden=true}
 function save(){try{if(lock)throw Error();localStorage.setItem('puma06',JSON.stringify(st));$('#save').textContent='Lokal gespeichert';return true}catch{$('#save').textContent='Nicht gespeichert';msg('Speichern blockiert. Exportiere eine Sicherung und prüfe den Speicherplatz. Keine Websitedaten löschen.',true);return false}}
 function act(fn){let i=callbacks.push(fn)-1;return i}
@@ -33,7 +35,7 @@ function closePop(){document.onselectionchange=null; $('#modal').close();$('#ins
 function pop(h){$('#inside').innerHTML=h;$('#modal').showModal();$('#modal').scrollTop=0}
 $('#close').onclick=closePop;$('#modal').oncancel=closePop;
 function go(n){tab=n;draw();window.scrollTo(0,0)}
-function openLesson(s,l){sub=s;lesson=l;selectCurrent();st.last=[sub,lesson];save();go(1)}
+function openLesson(s,l){const target=l||lessonChoices(s)[0]||'';if(!lessonChoices(s).includes(target)){msg('Arbeite die Vorlesungen der Reihe nach durch. Die nächste wird nach Abschluss der aktuellen freigeschaltet.');return}sub=s;lesson=target;selectCurrent();st.last=[sub,lesson];save();go(1)}
 function download(b,n){let a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=n;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
 const summary=()=>keys(data).length+' Fächer · '+vals(data).reduce((n,v)=>n+keys(v).length,0)+' Einträge';
 function backup(){download(new Blob([JSON.stringify({kind:'puma-backup6',data,old,extra,st})],{type:'application/json'}),'PuMa-Sicherung-'+today()+'.json')}
@@ -256,7 +258,7 @@ function topics(d=today()){
  let list=[]
  for(let s of keys(data))for(let [i,l] of keys(data[s]).entries()){
  let k=s+' / '+l,a=stats(k,d),days=end(s)?diff(end(s),d):90,miss=st.miss[k]
- if(!miss&&(!eligible(s,l)||days<0&&s!==S))continue
+ if(!miss&&(!eligible(s,l)||days<0&&s!==S||!lessonChoices(s).includes(l)))continue
  if(s===B&&l.startsWith('05')&&days>17&&!miss)continue
  const recent=vals(st.logs).flat().filter(x=>x.s===s&&diff(d,x.d)>=0&&diff(d,x.d)<4).length
  const priority= (miss?100:0)+(a.last?(a.due<=d?32+Math.min(15,diff(d,a.due)):-45):10)+(a.gap?19:0)+Math.max(0,40-Math.max(days,0))*.9-recent*7+(extra.guides?.[k]?.q?5:0)+Math.min(4,data[s][l].questions.length*.3)-i*.48+(s===B&&l.startsWith('03')?9:0)+(s===O?6:0)+(s===S&&days>14?-13:0)+(s===G&&l.startsWith('07')?1:0)+(s===B&&days<=10&&l.startsWith('05')?18:0)+(s===S&&days<=7&&l.startsWith('03 KI')?18:0)
@@ -329,6 +331,11 @@ function planner(){
 }
 
 function oldKey(){return sub===G?(legacy.find(k=>parseInt(k)===parseInt(lesson))||id):id}
+const flowFor=k=>st.flow[k]??=( {phase:0,explain:'',recall:'',transfer:''} );
+const flowNames=['Erarbeiten','Frei erklären','Abrufen','Anwenden','Festigen'];
+function flowStepper(f){return '<ol class="flow-steps" aria-label="Lernablauf">'+flowNames.map((x,i)=>'<li class="'+(i===f.phase?'current':i<f.phase?'complete':'')+'">'+(i<f.phase?'✓ ':'')+E(x)+'</li>').join('')+'</ol>'}
+function firstSource(){const a=[...g.goodnotes,...g.original].filter(n=>/\.(pdf|pptx?|md|txt)$/i.test(n)&&!/übersicht|verzeichnis/i.test(n));return a.find(n=>/goodnotes/i.test(n))||a.find(n=>/\.pdf$/i.test(n)&&!/lösung|musterlösung/i.test(n))||a[0]||''}
+function phaseAdvance(f,to){if(to===1&&f.phase===4){f.explain='';f.recall='';f.transfer=''}f.phase=to;save();draw();window.scrollTo(0,0)}
 function bind(dict,k,defaultValue=''){return v=>{dict[k]=v;save()}}
 function answer(i){const k=oldKey()+'-uebung-'+i;return field(g.questions[i],st.answers[k]??old[k]??'',bind(st.answers,k))+small((sub===M?'KI-Formulierung zum Lerncheck · ':'')+(g.sources?.[i]||'Übungsfragen').replace(/ \/ ppt\/slides\/slide(\d+).xml/,' · Folie $1'))}
 function qaRow(q,i){
@@ -339,27 +346,50 @@ function qaForm(){
  return field('Thema',d.topic,bind(d,'topic'),'text')+field('Meine Frage',d.q,bind(d,'q'))+field('Antwort, falls bekannt',d.a,bind(d,'a'))+sel('Herkunft',['Eigen','Dozent','KI'],d.source||'Eigen',bind(d,'source'))+field('Quelle oder Seite',d.ref,bind(d,'ref'),'text')+primary('Frage übernehmen',()=>{if(!d.q?.trim())throw Error('Bitte gib eine Frage ein.');st.qa.push({...d,g:id,key:uid()});delete st.draft[k];save();draw();msg('Zur Vorlesung hinzugefügt.')})+st.qa.map((q,i)=>[id,oldKey()].includes(q.g)?qaRow(q,i):'').join('')
 }
 function coach(d){
- let i=d.step||0,prompt='Lass mich zuerst frei erklären. Stelle danach einzeln zwei kritische Rückfragen zu Fachsprache, Zusammenhängen und Anwendung. Warte jeweils auf mich. Prüfe erst danach anhand der von mir bereitgestellten Quelle. Trenne richtige Punkte, Lücken und Korrekturen. Erfinde keine Fundstelle. Thema: '+id+'. Aufgabe: '+task(sub,lesson)
+ let i=d.step||0,prompt='Lass mich zuerst frei erklären. Stelle danach einzeln zwei kritische Rückfragen zu Fachsprache, Zusammenhängen und Anwendung. Warte jeweils auf mich. Prüfe erst danach anhand der von mir bereitgestellten Quelle. Trenne richtige Punkte, Lücken und Korrekturen. Erfinde keine Fundstelle. Thema: '+id+'.'
  const prompts=['Erkläre das Thema ohne Unterbrechung. Sprich frei oder nutze das Tastaturdiktat.','Welchen Schlüsselbegriff hast du verwendet? Grenze ihn vom ähnlichsten Begriff ab und begründe den Unterschied.','Welche Voraussetzung könntest du ändern, damit dein Ergebnis kippt? Nenne ein Gegenbeispiel.','Vergleiche deine Aussagen mit dem Original. Notiere den wichtigsten korrigierten Satz.']
  return small('Lokaler Leitfaden ohne automatische KI-Bewertung. Für Sprache kannst du die Diktierfunktion deines Geräts verwenden.')+prompts.slice(0,i+1).map((t,j)=>field(t,d['talk'+j],bind(d,'talk'+j))).join('')+(i<3?btn(i===2?'Zur Selbstkontrolle':'Kritische Rückfrage',()=>{d.step=i+1;save();draw()}):btn('Erkenntnis in Notizen ergänzen',()=>{let k=oldKey();if(d.talk3){st.notes[k]=(st.notes[k]??old[k]??'')+'\n'+d.talk3;save();draw()}}))+fold('Mit ChatGPT vertiefen',para(prompt)+btn('Auftrag kopieren',async()=>{await navigator.clipboard.writeText(prompt);msg('Kopiert. Füge den Auftrag in ChatGPT ein und entscheide selbst, welche Quelle du teilst.')}))
 }
 function record(r,d){
  const k=id,a=st.logs[k]??=[],m=st.busy.k===k&&iso(new Date(st.busy.start))===today()?st.busy.m:0
- a.push({s:sub,d:today(),task:task(sub,lesson),r,error:d.error||'',score:d.score===''||d.score==null?null:+d.score,exam:d.score!==''&&d.score!=null,attempt:g.questions.includes(task(sub,lesson))?(st.answers[oldKey()+'-uebung-'+g.questions.indexOf(task(sub,lesson))]??old[oldKey()+'-uebung-'+g.questions.indexOf(task(sub,lesson))]??''):d.try||'',certainty:d.certainty,insight:d.talk3})
+ a.push({s:sub,d:today(),task:task(sub,lesson),r,error:d.error||'',score:d.score===''||d.score==null?null:+d.score,exam:d.score!==''&&d.score!=null,attempt:g.questions.includes(task(sub,lesson))?(st.answers[oldKey()+'-uebung-'+g.questions.indexOf(task(sub,lesson))]??old[oldKey()+'-uebung-'+g.questions.indexOf(task(sub,lesson))]??''):d.try||st.flow?.[k]?.recall||'',certainty:d.certainty,insight:d.talk3||st.flow?.[k]?.explain||''})
  if(m){st.minutes[today()]=(st.minutes[today()]||0)+m+st.pause;st.breakUntil=Date.now()+st.pause*60000}
  delete st.miss[k];delete st.tasks[k];st.busy={};st.draft['work'+k]={talk0:d.talk0,talk1:d.talk1,talk2:d.talk2,talk3:d.talk3};save();go(0);msg('Selbsttest gespeichert · nächste Prüfung ab '+date(stats(k).due))
 }
 function lessonView(){
  if(!sub)return intro()
- const d=st.draft['work'+id]??={},q=task(sub,lesson),a=stats(id),i=g.questions.indexOf(q),k=oldKey()
- return box('Fach und Vorlesung',sel('Fach',keys(data),sub,s=>openLesson(s,''))+sel('Vorlesung',keys(data[sub]),lesson,l=>openLesson(sub,l))+row('<span class="pill">'+levels[a.stage]+'</span>'+btn(st.miss[id]?'Nachholen aufheben':'Nachholen',()=>{st.miss[id]=!st.miss[id];save();draw()})+btn('Karte anlegen',()=>editCard())))+
- box('Dein Auftrag',clockUI()+small(st.busy.k===id?st.busy.m+' Min. · '+elapsed():'Lernvorschlag · KI')+para(q)+(q!==methods[sub]?small(methods[sub]):'')+(a.last?.error?small('Letzter Fehler · '+a.last.error):'')+(guide.note?'<p class="warn">'+E(guide.note)+'</p>':'')+(guide.path?small('Quelle · '+base(guide.path)+' · PDF-S. '+guide.page):'')+files()+fold('Auftrag anpassen',field('Eigene Aufgabe',st.tasks[id]||'',bind(st.tasks,id))+btn('Anwenden',()=>draw()))+
- (i>=0?answer(i):field('Dein eigener Versuch',d.try,bind(d,'try')))+sel('Sicherheit vor dem Vergleich',['Sicherheit einschätzen','Unsicher','Ziemlich sicher','Sehr sicher'],d.certainty,bind(d,'certainty'))+
- fold('Nach dem Versuch · Kontrolle',guide.a&&q===guide.q?small('KI-Lösungsvorschlag · keine offizielle Bewertung')+para(guide.a)+small('Transfer')+para(guide.transfer):para('Vergleiche mit der Originalquelle. Welche Aussage fehlt, welche ist ungenau? Prüfe deinen Lösungsweg an einem zweiten Beispiel.') )+
- fold('Frei erklären & Rückfragen',coach(d),!!d.step)+fold('Fehler & Selbsttest',field('Was korrigierst du beim nächsten Versuch?',d.error,bind(d,'error'))+field('Klausurnaher Versuch · Prozent, optional',d.score,v=>{d.score=v===''?'':Math.max(0,Math.min(100,+v));save()},'number')+small('Bewerte nach dem Quellenvergleich. Der geplante Block gilt damit für heute als bearbeitet.')+row(['Noch unsicher','Mit Hilfe','Frei abgerufen','Neu angewandt'].map((t,j)=>btn(t,()=>record(j,d))).join(''))))+
+ const d=st.draft['work'+id]??{},q=task(sub,lesson),a=stats(id),i=g.questions.indexOf(q),k=oldKey(),f=flowFor(id),src=firstSource()
+ const due=st.miss[id]?btn('Nachholen aufheben',()=>{st.miss[id]=false;save();draw()}):btn('Nachholen',()=>{st.miss[id]=true;save();draw()})
+ let stage=''
+ if(f.phase===0){
+  const source=src?(has(sub+'/'+src)?btn('Erste Quelle öffnen · '+base(src),()=>openFile(sub+'/'+src)):small(needPart(sub+'/'+src))):''
+  stage=box('1 · Erst verstehen',small('Beginne mit der ersten inhaltlichen Vorlesung. Lies die Originalquelle in Ruhe und nutze Markierungen oder eigene Notizen.')+para('Achte beim ersten Durchgang auf die Leitidee, neue Fachbegriffe und ein Beispiel. Es gibt hier noch keine Abfrage. Wenn eine Stelle unklar bleibt, öffne eine andere Quelle derselben Vorlesung oder notiere deine Frage.')+source+(guide.note?'<p class="warn">Hinweis aus deinen Materialien · '+E(guide.note)+'</p>':'')+row(primary('Erarbeitung abgeschlossen',()=>{if(!src||!has(sub+'/'+src))throw Error('Das Originalmaterial ist noch nicht lokal verfügbar. Lade das passende Lernpaket oder öffne zuerst eine der Materialien dieser Vorlesung.');phaseAdvance(f,1)})+btn('Materialien dieser Vorlesung',()=>document.querySelector('#lesson-materials')?.scrollIntoView({behavior:'smooth'}))))
+ }else if(f.phase===1){
+  stage=box('2 · Frei erklären',para('Erkläre das Thema zunächst ohne Unterbrechung in eigenen Worten. Nutze deine Notizen nicht sofort. Nenne die Leitidee, erkläre den Zusammenhang und gib ein Beispiel.')+field('Meine freie Erklärung',f.explain,v=>{f.explain=v;save()})+small('Die App bewertet deine Erklärung nicht automatisch. Vergleiche sie anschließend mit der Originalquelle und ergänze deine Notizen.')+fold('Fachspezifischer Lernauftrag',para(methods[sub]))+fold('Selbstgeleitete Tutor-Rückfragen',coach(d),!!d.step)+row(primary('Weiter zum eigenen Abruf',()=>{if(!f.explain?.trim())throw Error('Halte zuerst kurz fest, was du frei erklären kannst.');phaseAdvance(f,2)})))
+ }else if(f.phase===2){
+  const answerKey=oldKey()+'-uebung-'+i
+  const response=i>=0?answer(i):field('Dein Abruf aus dem Gedächtnis',f.recall,v=>{f.recall=v;save()})
+  const control=guide.a&&q===guide.q?small('Lösungsvorschlag aus dem Lernpaket · keine offizielle Bewertung')+para(guide.a):para('Vergleiche erst nach deinem eigenen Versuch mit dem Material. Wenn keine Musterlösung im Paket hinterlegt ist, prüfe die Aussagen an der Originalquelle.')
+  stage=box('3 · Selbstständig abrufen',small('Jetzt erst kommt die Lernkontrolle. Schreibe die Antwort zunächst ohne die Lösung anzusehen.')+para(q)+response+sel('Sicherheit vor dem Vergleich',['Sicherheit einschätzen','Unsicher','Ziemlich sicher','Sehr sicher'],d.certainty||'Sicherheit einschätzen',bind(d,'certainty'))+fold('Nach dem Versuch vergleichen',control+small(guide.path?'Fundstelle · '+base(guide.path)+' · PDF-S. '+guide.page:''))+row(primary('Weiter zur Anwendung',()=>{const text=i>=0?(st.answers[answerKey]??old[answerKey]??''):f.recall;if(!text?.trim())throw Error('Versuche zuerst eine Antwort aus dem Gedächtnis.');if(i>=0)f.recall=text;phaseAdvance(f,3)})))
+ }else if(f.phase===3){
+  const transfer=guide.transfer||'Wende den Gedanken auf einen neuen Fall oder ein Beispiel aus deinem Studienalltag an. Begründe, warum das Gelernte hier passt und wo seine Grenze liegt.'
+  stage=box('4 · Auf einen neuen Fall übertragen',para(transfer)+field('Meine Anwendung und Begründung',f.transfer,v=>{f.transfer=v;save()})+small('Wenn es noch hakt, ändere die Darstellung: öffne eine zweite Quelle, zeichne den Zusammenhang oder rechne den Lösungsweg Schritt für Schritt nach.')+row(primary('Lerneinheit abschließen',()=>{if(!f.transfer?.trim())throw Error('Halte mindestens einen eigenen Anwendungsschritt fest.');phaseAdvance(f,4)})))
+ }else{
+  stage=box('Lerneinheit abgeschlossen',para('Deine Erklärung und Anwendung bleiben lokal gespeichert. Die Wiederholungsplanung nutzt deine eigenen Abrufe, Fehler und späteren Wiederholungen; diese Selbsteinschätzung ersetzt keine automatische fachliche Bewertung.')+row(['Noch unsicher','Mit Hilfe','Frei abgerufen','Neu angewandt'].map((t,j)=>btn(t,()=>record(j,d))).join(''))+btn('Lernweg erneut beginnen',()=>phaseAdvance(f,1)))
+ }
+ return box('Fach und Vorlesung',sel('Fach',keys(data),sub,s=>openLesson(s,''))+sel('Vorlesung',lessonChoices(sub),lesson,l=>openLesson(sub,l))+row('<span class="pill">'+levels[a.stage]+'</span>'+(st.miss[id]?btn('Nachholen aufheben',()=>{delete st.miss[id];save();draw()}):btn('Nachholen',()=>{st.miss[id]=true;save();draw()}))+btn('Karte anlegen',()=>editCard())))+
+ box('Dein Lernweg',flowStepper(f)+clockUI()+small(st.busy.k===id?st.busy.m+' Min. · '+elapsed():'Erst erschließen, dann prüfen'))+stage+lessonMedia(id)+
  box('Meine Notizen',field('Eigener Text',st.notes[k]??old[k]??'',bind(st.notes,k))+(st.pins[id]||[]).map(p=>'<div class="item"><mark>'+E(p.t)+'</mark>'+small(base(p.path)+' · S. '+p.n)+btn('Fundstelle',()=>reader(p.path,p.n))+'</div>').join('')+btn('Skizze mit Stift oder Finger',sketch)+fold('Fragen & Antworten · '+st.qa.filter(a=>[id,k].includes(a.g)).length,qaForm()))+
- fold('Übungen und Lernchecks · '+g.questions.length,g.questions.map((q,j)=>i===j?small('Aktuelle Frage oben im Auftrag'):answer(j)).join('')||'Nutze die Fall- oder Anwendungsaufgabe im Auftrag.',true)+
+ '<div id="lesson-materials">'+fold('Material dieser Vorlesung · '+(g.original.length+g.goodnotes.length+(st.custom[id]?.length||0)),files(),false)+'</div>'+
+ (f.phase>=2?fold('Weitere Übungen und Lernchecks · '+g.questions.length,g.questions.map((x,j)=>j===i?small('Aktuelle Frage steht im Abrufschritt'):answer(j)).join('')||'Nutze eine Fall- oder Anwendungsaufgabe im Lernweg.',false):'')+
  fold('Bisherige Versuche',a.arr.slice().reverse().map(x=>'<div class="item">'+small(date(x.d)+' · '+levels[x.r]+' · '+(x.certainty||'')+(x.score!=null?' · '+x.score+' %':''))+para(x.task)+para(x.attempt)+para(x.error)+para(x.insight)+'</div>').join(''))
+}
+function playMedia(k){
+ const m=st.media[k];return io(k).then(b=>{if(!b)throw Error('Datei auf diesem Gerät nicht vorhanden.');const tag=b.type.startsWith('audio')?'audio':'video';closePop();url=URL.createObjectURL(b);pop(box(m.name,'<'+tag+' controls src="'+url+'"></'+tag+'>'+field('Welche Kernaussage und welches Beispiel nimmst du mit?',m.recall,bind(m,'recall'))))})
+}
+function lessonMedia(k){
+ const matches=keys(st.media).filter(x=>st.media[x].id===k)
+ return fold('Lernmedien · '+matches.length,matches.map(x=>'<div class="item">'+btn(st.media[x].name,()=>playMedia(x))+small(st.media[x].type.startsWith('audio')?'Audio':'Video')+'</div>').join('')+small('NotebookLM ist nicht direkt verbunden. Hier erscheinen Audio- oder Videodateien, die du selbst exportierst und lokal importierst.')+btn('Mediathek öffnen',()=>go(4)))
 }
 function clockUI(){
  const active=st.busy.k===id
@@ -404,10 +434,10 @@ function review(){
 }
 
 function media(){
- return box('Podcast oder Video',small('Lokal speichern und mit der aktuellen Vorlesung verbinden.')+para(id)+pick('Audio oder Video wählen',async f=>{
+ return box('Podcast oder Video',small('Dateien werden privat in diesem Browser gespeichert und der ausgewählten Vorlesung zugeordnet.')+para(id)+small('NotebookLM ist nicht direkt verbunden. Hier erscheinen Audio- oder Videodateien, die du selbst exportierst und lokal importierst.')+pick('Audio oder Video wählen',async f=>{
  if(!/^(audio|video)\//.test(f.type))throw Error('Bitte Audio oder Video auswählen.')
  let k='media:'+uid(),key=id;await io(k,f.slice(0,f.size,f.type));st.media[k]={name:f.name,id:key,type:f.type};save();draw()
- },'audio/*,video/*')+keys(st.media).map(k=>'<div class="item">'+btn(st.media[k].name,async()=>{let b=await io(k);if(!b)throw Error('Datei auf diesem Gerät nicht vorhanden.');let tag=b.type.startsWith('audio')?'audio':'video';closePop();url=URL.createObjectURL(b);pop(box(st.media[k].name,'<'+tag+' controls src="'+url+'"></'+tag+'>'+field('Was ist die Kernaussage? Welches Beispiel stützt sie?',st.media[k].recall,bind(st.media[k],'recall'))))})+small(st.media[k].id)+'</div>').join(''))+
+ },'audio/*,video/*')+keys(st.media).map(k=>'<div class="item">'+btn(st.media[k].name,()=>playMedia(k))+small(st.media[k].id)+'</div>').join(''))+
  box('Lokale Materialien',para(partStatus())+small(keys(indices).filter(k=>!k.startsWith('Text/')&&k!=='PuMa-06.json'&&!k.endsWith('/')).length+' Originaldateien · PDF und Office-Dateien öffnen sich aus der jeweiligen Vorlesung.')+pick('Materialpakete laden',importFile,'',true)+fold('Datei suchen','<input placeholder="Dateiname" data-i="'+act(v=>{$('#matches').innerHTML=keys(indices).filter(k=>!k.startsWith('Text/')&&k!=='PuMa-06.json'&&!k.endsWith('/')&&k.toLowerCase().includes(v.toLowerCase())).slice(0,30).map(k=>btn(base(k),()=>openFile(k))+small(k)).join('')})+'"><div id="matches"></div>'))
 }
 function sizing(){
