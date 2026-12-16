@@ -258,7 +258,7 @@ function topics(d=today()){
  let list=[]
  for(let s of keys(data))for(let [i,l] of keys(data[s]).entries()){
  let k=s+' / '+l,a=stats(k,d),days=end(s)?diff(end(s),d):90,miss=st.miss[k]
- if(!miss&&(!eligible(s,l)||days<0&&s!==S||!lessonChoices(s).includes(l)))continue
+ if(!eligible(s,l)||days<0&&s!==S||!lessonChoices(s).includes(l))continue
  if(s===B&&l.startsWith('05')&&days>17&&!miss)continue
  const recent=vals(st.logs).flat().filter(x=>x.s===s&&diff(d,x.d)>=0&&diff(d,x.d)<4).length
  const priority= (miss?100:0)+(a.last?(a.due<=d?32+Math.min(15,diff(d,a.due)):-45):10)+(a.gap?19:0)+Math.max(0,40-Math.max(days,0))*.9-recent*7+(extra.guides?.[k]?.q?5:0)+Math.min(4,data[s][l].questions.length*.3)-i*.48+(s===B&&l.startsWith('03')?9:0)+(s===O?6:0)+(s===S&&days>14?-13:0)+(s===G&&l.startsWith('07')?1:0)+(s===B&&days<=10&&l.startsWith('05')?18:0)+(s===S&&days<=7&&l.startsWith('03 KI')?18:0)
@@ -269,10 +269,10 @@ function topics(d=today()){
 function task(s,l){
  const k=s+' / '+l,guide=extra.guides?.[k]||{},a=stats(k),q=data[s][l].questions
  if(st.tasks[k])return st.tasks[k]
- if(a.gap)return a.last.task
- if(guide.transfer&&a.last?.r===2&&a.last.task===guide.q)return guide.transfer
+ if(guide.body&&!a.last)return guide.q; if(a.gap)return a.last.task
+ if(!guide.body&&guide.transfer&&a.last?.r===2&&a.last.task===guide.q)return guide.transfer
  if(guide.q&&!a.last)return guide.q
- if(q.length){const left=q.filter(t=>!a.arr.some(x=>x.task===t&&x.r>=2));if(left.length)return left[0];return q.slice().sort((x,y)=>a.arr.map(z=>z.task).lastIndexOf(x)-a.arr.map(z=>z.task).lastIndexOf(y))[0]}
+ if(guide.body&&!q.length)return guide.q; if(q.length){const left=q.filter(t=>!a.arr.some(x=>x.task===t&&x.r>=2));if(left.length)return left[0];return q.slice().sort((x,y)=>a.arr.map(z=>z.task).lastIndexOf(x)-a.arr.map(z=>z.task).lastIndexOf(y))[0]}
  let names=data[s][l].original.map(base).filter(n=>/pdf$/i.test(n)&&!/lösung/i.test(n))
  if(s===B&&l.startsWith('03'))names=data[s][l].original.filter(n=>/Übung|Übung/.test(base(n))&&!/lösung/i.test(n)).map(base)
  if(s===Z)names.sort((x,y)=>Number(!/Arbeit/.test(x))-Number(!/Arbeit/.test(y)))
@@ -294,7 +294,7 @@ function plan(d=today()){
  while(remaining>=(items.length?pause+5:5)&&arr.length){
  let i=arr.findIndex(x=>!used.has(x.s));if(i<0){used.clear();i=0}
  let x=arr.splice(i,1)[0];used.add(x.s)
- if(!take(x.s,weekly(d)<=75?20:35,x))break
+ if(!take(x.s,weekly(d)<=75?45:50,x))break
  if(remaining>=60&&items.length%6===5){items.push({name:'Pause',m:15});remaining-=15}
  }
  return items
@@ -302,14 +302,14 @@ function plan(d=today()){
 function start(t,m){
  if(t==='review'){st.reviewTime=m;filterS=filterL='';hard=false;deck=[];session=false;go(2);return}
  if(t==='mock'){if(st.done.mock){msg('Bereits als abgegeben markiert. Plane jetzt die Auswertung.');return}pop(box('HTW · eigener Start',para(extra.mock[3])+small('Erst nach der echten Abgabe markieren.')+btn('Bereits abgegeben',()=>{st.done.mock=true;st.minutes[today()]=(st.minutes[today()]||0)+30;save();closePop();draw()})));return}
- st.busy={k:t.k,m,start:Date.now()};if(phaseOf(t.k)===4){const f=flowFor(t.k);f.finished=true;f.phase=1;f.explain=f.recall=f.transfer=''}save();openLesson(t.s,t.l)
+ st.busy={k:t.k,m,start:Date.now()};if(st.flow[t.k]?.phase===4&&t.last&&st.flow[t.k].rated){const f=flowFor(t.k);f.finished=true;f.rated=false;f.phase=1;f.explain=f.recall=f.transfer=''}save();openLesson(t.s,t.l)
 }
 const intro=()=>box('Dein privater Lernraum',para('Wähle den Notion-Export, PuMa-Teil 01 oder die JSON-Datei aus der Dateien-App. Deine Notizen und Lernunterlagen bleiben in diesem Browser.')+pick('Lernpaket wählen',importFile,'',true))
 function home(){
  if(!keys(data).length)return intro()
  let tasks=plan(),focus=tasks[0]
  let h=small(new Date().toLocaleDateString('de-DE',{weekday:'long',day:'numeric',month:'long'})+' · '+weekly(today())+' Min. verfügbar')
- if(!extra.guides)h+=box('Dein Update auf 0.6.1',small('Wähle den Notion-Export, Teil 01 oder die JSON-Datei für Aufgaben und Prüfungsdaten.')+pick('Startpaket laden',importFile,'',true))
+ if(!vals(extra.guides||{}).some(g=>g.body))h+=box('Unterricht für 0.8 laden',small('Wähle PuMa-Unterricht-08.json für die neuen Lerntexte.')+pick('Startpaket laden',importFile,'',true))
  if(st.breakUntil>Date.now())h+=box('Kurze Pause',para('Weiter ab '+new Date(st.breakUntil).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})+' Uhr. Steh kurz auf und schau in die Ferne.')+btn('Bereit',()=>{st.breakUntil=0;save();draw()}))
  if(!focus)return h+box('Für heute ist genug Zeit verplant',para('Gönn dir eine Pause. Du kannst dein Zeitbudget im Lernplan ändern.')+btn('Lernplan öffnen',()=>go(3)))
  const {t,m,name}=focus
@@ -326,7 +326,7 @@ function preview(){
 }
 function planner(){
  const d=today(),day=new Date().getDay(),choices=topics().map(t=>t.k)
- return box('Zeit heute',field('Minuten inklusive Pausen',weekly(d),v=>{st.limits[d]=Math.max(0,Math.min(+v,480));save();draw()},'number')+sel('Schwerpunkt',['Automatisch',...choices],st.picks[d]||'Automatisch',v=>{st.picks[d]=v==='Automatisch'?'':v;save();draw()})+small('Fälligkeit, Fehler, nachzuholende Termine und Prüfungsnähe bestimmen die Reihenfolge. Sonntags werden bekannte Themen bevorzugt.')+btn('Tagesplan ansehen',()=>go(0)))+
+ return (extra.roadmap?fold('Etappen bis zu den Prüfungen',para(extra.roadmap)):'')+box('Zeit heute',field('Minuten inklusive Pausen',weekly(d),v=>{st.limits[d]=Math.max(0,Math.min(+v,480));save();draw()},'number')+sel('Schwerpunkt',['Automatisch',...choices],st.picks[d]||'Automatisch',v=>{st.picks[d]=v==='Automatisch'?'':v;save();draw()})+small('Fälligkeit, Fehler, nachzuholende Termine und Prüfungsnähe bestimmen die Reihenfolge. Sonntags werden bekannte Themen bevorzugt.')+btn('Tagesplan ansehen',()=>go(0)))+
  fold('Wochenzeiten und Pausen',['Sonntag','Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag'].map((n,i)=>field(n+(extra.starts?.[i]?' ab '+extra.starts[i]:'')+' · Min.',st.week[i],v=>{st.changedWeek=true;st.week[i]=Math.max(0,Math.min(+v,480));save()},'number')).join('')+field('Kurze Pause in Minuten',st.pause,v=>{st.pause=Math.max(1,Math.min(+v,45));save()},'number')+btn(st.holiday?'Ferienmodus beenden':'Ferienmodus · 330 Min.',()=>{st.holiday=!st.holiday;save();draw()}))+
  fold('Die nächsten sieben Tage',preview()+small('Vorschau bei erfolgreichem Abruf. Kartentermine und Probeklausur bleiben bis zur Erledigung sichtbar. Nach jedem Selbsttest wird neu geplant.'))+
  box('Termine', (extra.mock?para('Probeklausur · Vorschlag '+date(extra.mock[1])+' · Frist '+date(extra.mock[2])+'\n'+extra.mock[3])+btn('Status prüfen',()=>start('mock')):'')+keys(data).sort((a,b)=>end(a).localeCompare(end(b))).map(s=>'<div class="item">'+field(s,end(s),v=>{st.dates[s]=v;save();draw()},'date')+small(st.dates[s]?'Eigene Eingabe':extra.dates?.[s]?.[1]||'Termin offen')+'</div>').join(''))+
@@ -338,8 +338,8 @@ function oldKey(){return sub===G?(legacy.find(k=>parseInt(k)===parseInt(lesson))
 const flowFor=k=>st.flow[k]??=( {phase:0,explain:'',recall:'',transfer:''} );
 const flowNames=['Erarbeiten','Frei erklären','Abrufen','Anwenden','Festigen'];
 function flowStepper(f){return '<ol class="flow-steps" aria-label="Lernablauf">'+flowNames.map((x,i)=>'<li class="'+(i===f.phase?'current':i<f.phase?'complete':'')+'">'+(i<f.phase?'✓ ':'')+E(x)+'</li>').join('')+'</ol>'}
-function firstSource(){const a=[...g.goodnotes,...g.original].filter(n=>/\.(pdf|pptx?|md|txt)$/i.test(n)&&!/übersicht|verzeichnis/i.test(n));return a.find(n=>/goodnotes/i.test(n))||a.find(n=>/\.pdf$/i.test(n)&&!/lösung|musterlösung/i.test(n))||a[0]||''}
-function phaseAdvance(f,to){if(to===1&&f.phase===4){f.finished=true;f.explain='';f.recall='';f.transfer=''}if(to===4)f.finished=true;f.phase=to;save();draw();window.scrollTo(0,0)}
+function firstSource(){if(guide.body)return guide.path;const a=[...g.goodnotes,...g.original].filter(n=>/\.(pdf|pptx?|md|txt)$/i.test(n)&&!/übersicht|verzeichnis/i.test(n));return a.find(n=>/goodnotes/i.test(n))||a.find(n=>/\.pdf$/i.test(n)&&!/lösung|musterlösung/i.test(n))||a[0]||''}
+function phaseAdvance(f,to){if(to===1&&f.phase===4){f.finished=true;f.explain='';f.recall='';f.transfer=''}if(to===4){f.finished=true;f.rated=false};f.phase=to;save();draw();window.scrollTo(0,0)}
 function bind(dict,k,defaultValue=''){return v=>{dict[k]=v;save()}}
 function answer(i){const k=oldKey()+'-uebung-'+i;return field(g.questions[i],st.answers[k]??old[k]??'',bind(st.answers,k))+small((sub===M?'KI-Formulierung zum Lerncheck · ':'')+(g.sources?.[i]||'Übungsfragen').replace(/ \/ ppt\/slides\/slide(\d+).xml/,' · Folie $1'))}
 function qaRow(q,i){
@@ -361,37 +361,37 @@ function coach(d){
 }
 function record(r,d){
  const k=id,a=st.logs[k]??=[],m=st.busy.k===k&&iso(new Date(st.busy.start))===today()?st.busy.m:0
- a.push({s:sub,d:today(),task:task(sub,lesson),r,error:d.error||'',score:d.score===''||d.score==null?null:+d.score,exam:d.score!==''&&d.score!=null,attempt:g.questions.includes(task(sub,lesson))?(st.answers[oldKey()+'-uebung-'+g.questions.indexOf(task(sub,lesson))]??old[oldKey()+'-uebung-'+g.questions.indexOf(task(sub,lesson))]??''):d.try||st.flow?.[k]?.recall||'',certainty:d.certainty,insight:d.talk3||st.flow?.[k]?.explain||''})
+ flowFor(k).rated=true;a.push({s:sub,d:today(),task:task(sub,lesson),r,application:st.flow[k]?.transfer||'',error:d.error||'',score:d.score===''||d.score==null?null:+d.score,exam:d.score!==''&&d.score!=null,attempt:g.questions.includes(task(sub,lesson))?(st.answers[oldKey()+'-uebung-'+g.questions.indexOf(task(sub,lesson))]??old[oldKey()+'-uebung-'+g.questions.indexOf(task(sub,lesson))]??''):d.try||st.flow?.[k]?.recall||'',certainty:d.certainty,insight:d.talk3||st.flow?.[k]?.explain||''})
  if(m){st.minutes[today()]=(st.minutes[today()]||0)+m+st.pause;st.breakUntil=Date.now()+st.pause*60000}
  delete st.miss[k];delete st.tasks[k];st.busy={};st.draft['work'+k]={talk0:d.talk0,talk1:d.talk1,talk2:d.talk2,talk3:d.talk3};save();go(0);msg('Selbsttest gespeichert · nächste Prüfung ab '+date(stats(k).due))
 }
 function lessonView(){
  if(!sub)return intro()
- const d=st.draft['work'+id]??{},q=task(sub,lesson),a=stats(id),i=g.questions.indexOf(q),k=oldKey(),f=flowFor(id),src=firstSource()
+ const d=st.draft['work'+id]??={},q=task(sub,lesson),a=stats(id),i=g.questions.indexOf(q),k=oldKey(),f=flowFor(id),src=firstSource()
  const due=st.miss[id]?btn('Nachholen aufheben',()=>{st.miss[id]=false;save();draw()}):btn('Nachholen',()=>{st.miss[id]=true;save();draw()})
  let stage=''
  if(f.phase===0){
   const source=src?(has(sub+'/'+src)?btn('Erste Quelle öffnen · '+base(src),()=>openFile(sub+'/'+src)):small(needPart(sub+'/'+src))):''
-  stage=box('1 · Erst verstehen',small('Beginne mit der ersten inhaltlichen Vorlesung. Lies die Originalquelle in Ruhe und nutze Markierungen oder eigene Notizen.')+para('Achte beim ersten Durchgang auf die Leitidee, neue Fachbegriffe und ein Beispiel. Es gibt hier noch keine Abfrage. Wenn eine Stelle unklar bleibt, öffne eine andere Quelle derselben Vorlesung oder notiere deine Frage.')+source+(guide.note?'<p class="warn">Hinweis aus deinen Materialien · '+E(guide.note)+'</p>':'')+row(primary('Erarbeitung abgeschlossen',()=>{if(!src||!has(sub+'/'+src))throw Error('Das Originalmaterial ist noch nicht lokal verfügbar. Lade das passende Lernpaket oder öffne zuerst eine der Materialien dieser Vorlesung.');phaseAdvance(f,1)})+btn('Materialien dieser Vorlesung',()=>document.querySelector('#lesson-materials')?.scrollIntoView({behavior:'smooth'}))))
+  stage=box('1 · Erst verstehen',(guide.body?box(guide.title,small('KI-Unterricht · '+base(src)+' · '+guide.page)+guide.body.split('\n').map(para).join('')+(guide.check?fold('HTW · Begriffe aus dem Lerncheck',para(guide.check)):'')+(sub===Z?'<div style="display:flex;flex-wrap:wrap;gap:8px">'+['🚲 Lea · 80 € für das Rad?', '🤝 Max · Ja, für 80 €.', '🧍 Lea · Wo bleibt mein Rad?'].map(x=>'<div style="flex:1;min-width:120px;padding:12px;border:1px solid;border-radius:12px">'+E(x)+'</div>').join('')+'</div>':'')):small('Beginne mit der ersten inhaltlichen Vorlesung. Lies die Originalquelle in Ruhe und nutze Markierungen oder eigene Notizen.')+para('Achte beim ersten Durchgang auf die Leitidee, neue Fachbegriffe und ein Beispiel. Es gibt hier noch keine Abfrage. Wenn eine Stelle unklar bleibt, öffne eine andere Quelle derselben Vorlesung oder notiere deine Frage.'))+source+(guide.note?'<p class="warn">Hinweis aus deinen Materialien · '+E(guide.note)+'</p>':'')+row(primary('Erarbeitung abgeschlossen',()=>{if(!guide.body&&(!src||!has(sub+'/'+src))&&![...g.original,...g.goodnotes].some(n=>has(sub+'/'+n)))throw Error('Das Originalmaterial ist noch nicht lokal verfügbar. Lade das passende Lernpaket oder öffne zuerst eine der Materialien dieser Vorlesung.');phaseAdvance(f,1)})+btn('Materialien dieser Vorlesung',()=>document.querySelector('#lesson-materials')?.scrollIntoView({behavior:'smooth'}))))
  }else if(f.phase===1){
   stage=box('2 · Frei erklären',para('Erkläre das Thema zunächst ohne Unterbrechung in eigenen Worten. Nutze deine Notizen nicht sofort. Nenne die Leitidee, erkläre den Zusammenhang und gib ein Beispiel.')+field('Meine freie Erklärung',f.explain,v=>{f.explain=v;save()})+small('Die App bewertet deine Erklärung nicht automatisch. Vergleiche sie anschließend mit der Originalquelle und ergänze deine Notizen.')+fold('Fachspezifischer Lernauftrag',para(methods[sub]))+fold('Selbstgeleitete Tutor-Rückfragen',coach(d),!!d.step)+row(primary('Weiter zum eigenen Abruf',()=>{if(!f.explain?.trim())throw Error('Halte zuerst kurz fest, was du frei erklären kannst.');phaseAdvance(f,2)})))
  }else if(f.phase===2){
   const answerKey=oldKey()+'-uebung-'+i
   const response=i>=0?answer(i):field('Dein Abruf aus dem Gedächtnis',f.recall,v=>{f.recall=v;save()})
   const control=guide.a&&q===guide.q?small('Lösungsvorschlag aus dem Lernpaket · keine offizielle Bewertung')+para(guide.a):para('Vergleiche erst nach deinem eigenen Versuch mit dem Material. Wenn keine Musterlösung im Paket hinterlegt ist, prüfe die Aussagen an der Originalquelle.')
-  stage=box('3 · Selbstständig abrufen',small('Jetzt erst kommt die Lernkontrolle. Schreibe die Antwort zunächst ohne die Lösung anzusehen.')+para(q)+response+sel('Sicherheit vor dem Vergleich',['Sicherheit einschätzen','Unsicher','Ziemlich sicher','Sehr sicher'],d.certainty||'Sicherheit einschätzen',bind(d,'certainty'))+fold('Nach dem Versuch vergleichen',control+small(guide.path?'Fundstelle · '+base(guide.path)+' · PDF-S. '+guide.page:''))+row(primary('Weiter zur Anwendung',()=>{const text=i>=0?(st.answers[answerKey]??old[answerKey]??''):f.recall;if(!text?.trim())throw Error('Versuche zuerst eine Antwort aus dem Gedächtnis.');if(i>=0)f.recall=text;phaseAdvance(f,3)})))
+  stage=box('3 · Selbstständig abrufen',small('Jetzt erst kommt die Lernkontrolle. Schreibe die Antwort zunächst ohne die Lösung anzusehen.')+para(q)+response+sel('Sicherheit vor dem Vergleich',['Sicherheit einschätzen','Unsicher','Ziemlich sicher','Sehr sicher'],d.certainty||'Sicherheit einschätzen',bind(d,'certainty'))+fold('Nach dem Versuch vergleichen',control+small(guide.path?'Fundstelle · '+base(guide.path)+' · '+guide.page:''))+row(primary('Weiter zur Anwendung',()=>{const text=i>=0?(st.answers[answerKey]??old[answerKey]??''):f.recall;if(!text?.trim())throw Error('Versuche zuerst eine Antwort aus dem Gedächtnis.');if(i>=0)f.recall=text;phaseAdvance(f,3)})))
  }else if(f.phase===3){
-  const transfer=guide.transfer||'Wende den Gedanken auf einen neuen Fall oder ein Beispiel aus deinem Studienalltag an. Begründe, warum das Gelernte hier passt und wo seine Grenze liegt.'
+  const transfer=guide.body&&q!==guide.q?'Übertrage deine Antwort auf eine andere Situation und begründe die Grenze.':guide.transfer||'Wende den Gedanken auf einen neuen Fall oder ein Beispiel aus deinem Studienalltag an. Begründe, warum das Gelernte hier passt und wo seine Grenze liegt.'
   stage=box('4 · Auf einen neuen Fall übertragen',para(transfer)+field('Meine Anwendung und Begründung',f.transfer,v=>{f.transfer=v;save()})+small('Wenn es noch hakt, ändere die Darstellung: öffne eine zweite Quelle, zeichne den Zusammenhang oder rechne den Lösungsweg Schritt für Schritt nach.')+row(primary('Lerneinheit abschließen',()=>{if(!f.transfer?.trim())throw Error('Halte mindestens einen eigenen Anwendungsschritt fest.');phaseAdvance(f,4)})))
  }else{
-  stage=box('Lerneinheit abgeschlossen',para('Deine Erklärung und Anwendung bleiben lokal gespeichert. Die Wiederholungsplanung nutzt deine eigenen Abrufe, Fehler und späteren Wiederholungen; diese Selbsteinschätzung ersetzt keine automatische fachliche Bewertung.')+row(['Noch unsicher','Mit Hilfe','Frei abgerufen','Neu angewandt'].map((t,j)=>btn(t,()=>record(j,d))).join(''))+btn('Lernweg erneut beginnen',()=>phaseAdvance(f,1)))
+  stage=box('Lerneinheit abgeschlossen',(guide.solution&&q===guide.q?box('Anwendung vergleichen',small('KI-Lösung · '+base(src)+' · '+guide.page)+para(guide.solution)+field('Welche Annahme oder welcher Schritt fehlte?',d.error,bind(d,'error'))):'')+para('Deine Erklärung und Anwendung bleiben lokal gespeichert. Die Wiederholungsplanung nutzt deine eigenen Abrufe, Fehler und späteren Wiederholungen; diese Selbsteinschätzung ersetzt keine automatische fachliche Bewertung.')+row(['Noch unsicher','Mit Hilfe','Frei abgerufen','Neu angewandt'].map((t,j)=>btn(t,()=>record(j,d))).join(''))+btn('Lernweg erneut beginnen',()=>phaseAdvance(f,1)))
  }
  return box('Fach und Vorlesung',sel('Fach',keys(data),sub,s=>openLesson(s,''))+sel('Vorlesung',lessonChoices(sub),lesson,l=>openLesson(sub,l))+row('<span class="pill">'+levels[a.stage]+'</span>'+(st.miss[id]?btn('Nachholen aufheben',()=>{delete st.miss[id];save();draw()}):btn('Nachholen',()=>{st.miss[id]=true;save();draw()}))+btn('Karte anlegen',()=>editCard())))+
- box('Dein Lernweg',flowStepper(f)+clockUI()+small(st.busy.k===id?st.busy.m+' Min. · '+elapsed():'Erst erschließen, dann prüfen'))+stage+lessonMedia(id)+
+ box('Dein Lernweg',flowStepper(f)+clockUI()+small(st.busy.k===id?st.busy.m+' Min. · '+elapsed():'Erst erschließen, dann prüfen'))+stage+(f.phase>0&&guide.body?fold('Unterricht nachlesen',para(guide.body)+(guide.check?para(guide.check):'')):'')+lessonMedia(id)+
  box('Meine Notizen',field('Eigener Text',st.notes[k]??old[k]??'',bind(st.notes,k))+additions(id)+(st.pins[id]||[]).map(p=>'<div class="item"><mark>'+E(p.t)+'</mark>'+small(base(p.path)+' · S. '+p.n)+btn('Fundstelle',()=>reader(p.path,p.n))+'</div>').join('')+btn('Skizze mit Stift oder Finger',sketch)+fold('Fragen & Antworten · '+st.qa.filter(a=>[id,k].includes(a.g)).length,qaForm()))+
  '<div id="lesson-materials">'+fold('Material dieser Vorlesung · '+(g.original.length+g.goodnotes.length+(st.custom[id]?.length||0)),files(),false)+'</div>'+
  (f.phase>=2?fold('Weitere Übungen und Lernchecks · '+g.questions.length,g.questions.map((x,j)=>j===i?small('Aktuelle Frage steht im Abrufschritt'):answer(j)).join('')||'Nutze eine Fall- oder Anwendungsaufgabe im Lernweg.',false):'')+
- fold('Bisherige Versuche',a.arr.slice().reverse().map(x=>'<div class="item">'+small(date(x.d)+' · '+levels[x.r]+' · '+(x.certainty||'')+(x.score!=null?' · '+x.score+' %':''))+para(x.task)+para(x.attempt)+para(x.error)+para(x.insight)+'</div>').join(''))
+ fold('Bisherige Versuche',a.arr.slice().reverse().map(x=>'<div class="item">'+small(date(x.d)+' · '+levels[x.r]+' · '+(x.certainty||'')+(x.score!=null?' · '+x.score+' %':''))+para(x.task)+para(x.attempt)+para(x.application)+para(x.error)+para(x.insight)+'</div>').join(''))
 }
 function playMedia(k){
  const m=st.media[k];return io(k).then(b=>{if(!b)throw Error('Datei auf diesem Gerät nicht vorhanden.');const tag=b.type.startsWith('audio')?'audio':'video';closePop();url=URL.createObjectURL(b);pop(box(m.name,'<'+tag+' controls src="'+url+'"></'+tag+'>'+field('Welche Kernaussage und welches Beispiel nimmst du mit?',m.recall,bind(m,'recall'))))})
