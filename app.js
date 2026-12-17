@@ -318,7 +318,7 @@ function home(){
  let h=small(new Date().toLocaleDateString('de-DE',{weekday:'long',day:'numeric',month:'long'})+' · '+weekly(today())+' Min. verfügbar')
  if(oralOn()&&Array.isArray(st.returnOral)&&st.oral[st.returnOral.join(' / ')]?.started)h+=box('Lerngespräch fortsetzen',small(st.returnOral.join(' · '))+btn('Zur Bewertung',()=>{openLesson(...st.returnOral);$('#oral10')?.scrollIntoView?.()}))
  if(oralOn()&&extra.contentRevision!=='10')h+=fold('Inhalte aktualisieren · 10',pick('Paket 10 wählen',importFile,'.zip,.json'))
- if(!oralOn())h+=box('Mündlicher Lernweg · 0.10.0',small('Deine bisherigen Inhalte bleiben erhalten. Lade einmal das private Lernpaket 10.')+pick('Lernpaket 10 auswählen',importFile,'.zip,.json'))
+ if(!oralOn())h+=box('Mündlicher Lernweg · 0.10.1',small('Deine bisherigen Inhalte bleiben erhalten. Lade einmal das private Lernpaket 10.')+pick('Lernpaket 10 auswählen',importFile,'.zip,.json'))
  if(st.breakUntil>Date.now())h+=box('Kurze Pause',para('Weiter ab '+new Date(st.breakUntil).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})+' Uhr. Steh kurz auf und schau in die Ferne.')+btn('Bereit',()=>{st.breakUntil=0;save();draw()}))
  if(!focus)return h+box('Für heute ist genug Zeit verplant',para('Gönn dir eine Pause. Du kannst dein Zeitbudget im Lernplan ändern.')+btn('Lernplan öffnen',()=>go(3)))
  const {t,m,name}=focus
@@ -561,7 +561,7 @@ function report(raw,p){
  if(blocks.length===1)raw=blocks[0][1]
  try{obj=JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''))}catch{throw Error('Bitte nur das Ergebnis im JSON-Format einfügen.')}
  if(!obj||obj.id!==p.attempt||!Array.isArray(obj.werte)||obj.werte.length!==6||!obj.werte.every(x=>Number.isInteger(x)&&x>=0&&x<=3)||typeof obj.feedback!=='string'||!obj.feedback.trim()||obj.feedback.length>5000||typeof obj.luecke!=='string'||obj.luecke.length>600)throw Error('Ergebnis gehört zu einer anderen Runde oder ist unvollständig.')
- const w=obj.werte,score=Math.min(w[0],w[1],w[2],Math.round(w.reduce((a,b)=>a+b)/6),assessed(p)===2?Math.min(w[4],w[5]):3)
+ const w=obj.werte,score=Math.min(w[0],w[1],w[2],w[3]===0?1:3,Math.round(w.reduce((a,b)=>a+b)/6),assessed(p)===2?Math.min(w[4],w[5]):3)
  const fields=['fehler','zusammenhang','unsicher','uebung']
  if(obj.runde!==undefined&&obj.runde!==assessed(p)+1||fields.some(k=>obj[k]!==undefined&&(typeof obj[k]!=='string'||obj[k].length>600)))throw Error('Runde oder Rückmeldetext ungültig.')
  const [fehler,zusammenhang,unsicher,uebung]=fields.map(k=>(obj[k]||'').trim())
@@ -577,7 +577,7 @@ function finishOral(p,result,d=today()){
  const streak=ok&&round===2?(last?.streak||0)+1:0
  const interval=ok?(round===0?1:round===1?2:Math.min(42,(result.score===3?6:4)*2**Math.min(4,streak-1))):1
  let before=structuredClone(st)
- const minutes=last?15:initialMins(id)
+ const minutes=last?15:guide.orientation?15:50
  p.history.push({...result,d,stage,round,streak,next:plus(d,interval),text:p.text,reply:p.reply,heard:p.heard||false})
  if(st.returnOral?.join(' / ')===id)delete st.returnOral
  Object.assign(p,{started:false,attempt:uid(),text:'',reply:'',paste:'',gap:'',step:0})
@@ -587,7 +587,7 @@ function finishOral(p,result,d=today()){
  if(pause)st.breakUntil=Date.now()+pause*60000
  delete st.miss[id];if(st.busy.k===id)st.busy={}
  if(!save()){st=before;draw();throw Error('Kein Speicherplatz. Die Bewertung wurde nicht verbucht.')}
- draw();msg('Gespeichert · '+minutes+' geplante Minuten angerechnet. Nächster Abruf '+date(whenDue(sub,p.history.at(-1))))
+ draw();msg('Gespeichert · '+minutes+' Lernminuten angerechnet. Nächster Abruf '+date(whenDue(sub,p.history.at(-1))))
 }
 const dimensions=['Richtigkeit','Vollständigkeit','Zusammenhänge','Fachsprache','Anwendung','Eigenständigkeit']
 function tutorText(p,v){
@@ -626,7 +626,7 @@ function tutorUI(p,v){
  let ok=false
  try{await navigator.clipboard.writeText(txt);ok=true}catch{}
  if(key!==id)return
- p.started=true;st.returnOral=[sub,lesson];save()
+ p.started=true;st.returnOral=[sub,lesson];if(!save())throw Error('Auftrag konnte nicht zugeordnet werden. Speicher prüfen.')
  pop(box(ok?'Auftrag kopiert':'Auftrag manuell kopieren',(ok?'':field('Alles auswählen und kopieren · enthält Vergleichstexte',txt,()=>{}))+para('1. In deinen PuMa-Chat einfügen und senden.\n2. Sprachmodus starten oder am Stück diktieren. Zum Schluss „Erklärung beendet“ sagen.\n3. Rückfragen beantworten. Sprachmodus beenden, „Ergebnis“ schreiben und den JSON-Block kopieren.')+link()+para('Hier zurückkommen und „Bewertung einfügen“ wählen.')))
  })+small('Kopiert Fragen, Vergleichstexte, verfügbare Quellenauszüge und letzte Schwächen. Erst beim Einfügen in ChatGPT teilst du sie. Kein automatischer Austausch. Für unterbrechungsfreies Sprechen nutze die Tastatur-Diktierfunktion.')+
  btn('Bewertung einfügen',async()=>{
@@ -645,11 +645,15 @@ function soundLength(b){
  const t=setTimeout(end,5000);a.onloadedmetadata=a.onerror=end;a.preload='metadata';a.src=u
  })
 }
-function soundMinutes(k){return vals(st.media).filter(m=>m.id===k&&m.type?.startsWith('audio')).reduce((n,m)=>n+(m.durationMin||25),0)}
+function externalMin(k){
+ const a=extra.pilots?.[k]
+ return a&&notebook10(k)&&Number.isFinite(a.seconds)&&a.seconds>0&&a.seconds<=10800?Math.ceil(a.seconds/60):0
+}
+function soundMinutes(k){return vals(st.media).filter(m=>m.id===k&&m.type?.startsWith('audio')).reduce((n,m)=>n+(m.durationMin||25),0)||externalMin(k)}
 function notebook10(k){
  const a=extra.pilots?.[k]
  if(!a||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(a.notebook||''))return ''
- return '<div class="item"><a target="_blank" rel="noopener noreferrer" href="https://notebook.google.com/notebook/'+a.notebook+'">'+E('NotebookLM öffnen · '+k)+'</a>'+small(a.status+' · Stand beim Paketexport. Kein automatischer Abruf.')+'</div>'
+ return '<div class="item"><a target="_blank" rel="noopener noreferrer" href="https://notebook.google.com/notebook/'+a.notebook+'">'+E((a.seconds?'Podcast in NotebookLM anhören · ':'NotebookLM öffnen · ')+k)+'</a>'+small(a.status+' · Stand beim Paketexport. Kein automatischer Abruf.')+'</div>'
 }
 async function bundle10(z){
  const pack=JSON.parse(await (await unpack(z,'PuMa-Lernpaket-10.json')).text())
@@ -675,10 +679,10 @@ async function bundle10(z){
 }
 function audioPanel(p){
  let audio=keys(st.media).filter(k=>st.media[k].id===id&&st.media[k].type.startsWith('audio'))
- return box('1 · Erklärpodcast',audio.map(k=>primary('Anhören · '+st.media[k].name+' · '+(st.media[k].durationMin||'ca. 25')+' Min.',()=>playMedia(k))).join('')+(audio.length?btn(p.heard?'Angehört ✓':'Als angehört merken',()=>{p.heard=!p.heard
- if(p.heard&&!p.heardAt&&!p.history.length){p.heardAt=today();p.charged=soundMinutes(id);st.minutes[today()]=(st.minutes[today()]||0)+p.charged}
- else if(!p.heard&&p.heardAt===today()&&!p.history.length){st.minutes[today()]=Math.max(0,st.minutes[today()]-p.charged);delete p.heardAt}
- save();draw()}):small('Noch kein lokales Audio. Du kannst direkt mit der Quelle beginnen.'))+notebook10(id)+fold('Audio zuordnen',pick('Audio importieren',async f=>{
+ return box('1 · Erklärpodcast',audio.map(k=>primary('Anhören · '+st.media[k].name+' · '+(st.media[k].durationMin||'ca. 25')+' Min.',()=>playMedia(k))).join('')+notebook10(id)+(audio.length||externalMin(id)?btn(p.heard?'Angehört ✓':'Als angehört merken',()=>{p.heard=!p.heard
+ if(p.heard&&!p.heardAt){p.heardAt=today();p.charged=soundMinutes(id);st.minutes[today()]=(st.minutes[today()]||0)+p.charged}
+ else if(!p.heard&&p.heardAt===today()){st.minutes[today()]=Math.max(0,st.minutes[today()]-p.charged);delete p.heardAt}
+ save();draw()}):small('Noch kein lokales Audio. Du kannst direkt mit der Quelle beginnen.'))+fold('Audio zuordnen',pick('Audio importieren',async f=>{
  if(!f.type.startsWith('audio/')||!f.size)throw Error('Bitte eine Audiodatei auswählen.')
  const key=id,k='media:'+uid();await io(k,f.slice(0,f.size,f.type));st.media[k]={durationMin:await soundLength(f),id:key,type:f.type,name:f.name};if(save())draw()
  },'audio/*')+btn('Mediathek',()=>go(4))))
@@ -689,6 +693,7 @@ function oralPanel(){
  if(v.orientation)return out+box('Orientierung',para(v.orientation)+(last?btn('Zu den ersten Prüfungsfragen',()=>openLesson(sub,ordered(sub).find(l=>extra.guides[sub+' / '+l].oral.length))):primary('Durchgesehen',()=>finishOral(p,{score:2,gap:'',feedback:'Orientierung',source:'Lesen'}))))
  if(sub===M&&last&&v.solution?.includes(' · Nächster Schritt'))out+=box('HTW · nach der Erklärung',para(v.solution.split(' · Nächster Schritt')[1].replace(/^[: ]+/,''))+small('Vor dem Start Frist und Versuchslimit prüfen.'))
  const questions=v.oral
+ if(!v.limited&&!v.evidence?.length)out+=small('Kein Originalauszug hinterlegt. Vergleiche die KI-Vorschläge am Original.')
  if(v.evidence?.length)out+=fold('Quellenbasis des Gesprächs · '+v.evidence.length+' Auszüge',small('Textauszüge, teils verkürzt. Abbildungen im Original prüfen.')+v.evidence.map(t=>para(t)).join(''))
  out+=box(so?'3 · Offizielle Prüfungsfragen':'3 · Leitfragen',small(v.limited?'Vorläufig · nur Lernziele, noch keine Folien':so?'Formuliere die Antwort zu jeder Frage. Die Lösungsvorschläge sind KI-generiert.':'Erkläre die Zusammenhänge an einem Beispiel und begründe deine Entscheidung.')+questions.map((t,i)=>'<div class="item"><b>'+E((i+1)+'. '+t.q)+'</b>'+small(t.ref)+'</div>').join(''))
  if(v.limited)return out+small('Die Bewertung bleibt bis zur Quellenprüfung ausgesetzt.')
@@ -699,7 +704,7 @@ function oralPanel(){
  let local=field('Frei sprechen oder hier schreiben / diktieren',p.text,bind(p,'text'))+small('Lautes Üben ohne Aufnahme. Für eine Transkription nutze die Diktierfunktion deiner Tastatur.')
  if(!p.step)local+=primary('Erklärung beendet',()=>{p.step=1;save();draw()})
  else local+=para('Rückfragen zur Selbstprüfung · vorab vorbereitet')+questions.map(t=>para(t.probe)).join('')+field('Deine Begründung oder Korrektur',p.reply,bind(p,'reply'))+(p.step===1?primary('Rückfragen beantwortet',()=>{p.step=2;save();draw()}):compare+field('Was bleibt fachlich offen?',p.gap,bind(p,'gap'))+small('Selbstvergleich · prüfe Fachbegriffe, Begründung und Anwendung. Keine automatische KI-Bewertung.')+row(['Fehlt','Lückenhaft','Tragfähig','Sicher übertragen'].map((t,i)=>btn(t,()=>finishOral(p,{score:i,feedback:t,gap:p.gap|| (i<2?'Begründung erneut am Original prüfen':''),source:'Selbstvergleich'}))).join('')))
- out+=box('4 · Mündlich erklären','<ol id="oral10" class="flow-steps">'+steps+'</ol>'+small(last?'Nächster Abruf · '+date(whenDue(sub,last)):'Erster Durchgang')+(done?para('Heutige Runde gespeichert. Wiederhole später ohne Vorlage.')+fold('Zum Nachprüfen',compare):tutor+fold('Ohne ChatGPT üben',local,!!p.step))+clockUI())
+ out+=box('4 · Mündlich erklären','<ol id="oral10" class="flow-steps">'+steps+'</ol>'+small(last?'Nächster Abruf · '+date(whenDue(sub,last)):'Erster Durchgang')+(last?.uebung&&!done?para('Dein Schwerpunkt · '+last.uebung):'')+(done?para('Heutige Runde gespeichert. Wiederhole später ohne Vorlage.')+fold('Zum Nachprüfen',compare):tutor+fold('Ohne ChatGPT üben',local,!!p.step))+clockUI())
  return out+box('Rückmeldung und Wiederholung',last?small('Letzter Abruf · '+date(last.d)+' · '+last.source+' · '+p.history.filter(x=>x.round===2&&x.streak).length+' erfolgreiche freie Runden')+details10(last)+fold('Alle Durchgänge',p.history.slice().reverse().map(x=>small(date(x.d)+' · '+rounds[x.round]+' · '+x.source)+para(x.text)+para(x.reply)+details10(x)).join('')):small('Noch keine mündliche Bewertung. Bisherige schriftliche Versuche bleiben erhalten.'))
 }
 
