@@ -192,7 +192,10 @@ async function importFile(f){
  if(lock)throw Error('Bitte neu laden, bevor du importierst.');if(busy)throw Error('Bitte warte auf den aktuellen Import.');busy=true;
  try{
  msg('Lese '+f.name+' …')
- if(!/\.zip$/i.test(f.name)){if(f.size>15000000)throw Error('Bitte ZIP oder JSON wählen.');install(JSON.parse((await f.text()).replace(/^\uFEFF/,'')));return}
+ if(!f.size)throw Error('Datei ist leer. Bitte erst vollständig in „Dateien“ laden.')
+ const magic=f.slice?await f.slice(0,4).text():''
+ if(!magic.startsWith('PK')&&!/\.zip$/i.test(f.name)){
+ if(magic.trimStart().startsWith('<'))throw Error('Das ist eine Webseite. Speichere den Download selbst in „Dateien“ und importiere die ZIP direkt.');if(f.size>15000000)throw Error('Bitte ZIP oder JSON wählen.');install(JSON.parse((await f.text()).replace(/^\uFEFF/,'')));return}
  const map=await zipIndex(f),z={file:f.slice(0),map};let pack,tag
  if(map['PuMa-Lernpaket-10.json'])return await bundle10(z)
  if(map['Paket.json']&&map.Daten||(!map['PuMa-06.json']&&keys(map).some(k=>/\.zip$/i.test(k))&&!keys(map).some(k=>k.startsWith('Text/')))){
@@ -211,7 +214,7 @@ async function importFile(f){
  msg('Speichere '+tag+' lokal … Bitte diesen Tab geöffnet lassen.')
  await io('zip:'+tag,z);await indexFiles();if(pack)install(pack);else draw()
  msg(tag+' gespeichert · '+summary()+' · '+keys(indices).filter(k=>!k.startsWith('Text/')&&k!=='PuMa-06.json').length+' Dateien')
- }catch(e){if(e instanceof SyntaxError)throw Error('Datei nicht erkannt. Bitte ein PuMa-ZIP oder Lernpaket wählen.');if(e.name==='QuotaExceededError')throw Error('Nicht genug lokaler Speicher. Nutze das kleine JSON-Paket.');throw e}finally{busy=false}
+ }catch(e){if(e instanceof SyntaxError)throw Error('Datei unvollständig oder ungültig. Lade die ZIP erneut und wähle sie direkt unter Mediathek → Materialpakete laden.');if(e.name==='QuotaExceededError')throw Error('Nicht genug lokaler Speicher. Nutze das kleine JSON-Paket.');throw e}finally{busy=false}
 }
 async function getBlob(path){let k=path.normalize();if(stored.has(k))return io(k);if(indices[k]==='parts')return fromParts(k);if(indices[k])return unpack(await io(indices[k]),k);throw Error('Datei fehlt lokal. Bitte passendes ZIP importieren.')}
 const has=k=>stored.has(k.normalize())||!!indices[k.normalize()]
@@ -316,9 +319,13 @@ function home(){
  if(!keys(data).length)return intro()
  let tasks=plan(),focus=tasks[0]
  let h=small(new Date().toLocaleDateString('de-DE',{weekday:'long',day:'numeric',month:'long'})+' · '+weekly(today())+' Min. verfügbar')
- if(oralOn()&&Array.isArray(st.returnOral)&&st.oral[st.returnOral.join(' / ')]?.started)h+=box('Lerngespräch fortsetzen',small(st.returnOral.join(' · '))+btn('Zur Bewertung',()=>{openLesson(...st.returnOral);$('#oral10')?.scrollIntoView?.()}))
+ if(oralOn()&&Array.isArray(st.returnOral)&&st.oral[st.returnOral.join(' / ')]?.started)h+=box('Lerngespräch fortsetzen',small(st.returnOral.join(' · '))+primary('Bewertung einfügen',()=>{
+ const target=st.returnOral.join(' / ')
+ openLesson(...st.returnOral)
+ if(id===target&&st.oral[target]?.started)return pasteOral(st.oral[target])
+ })+btn('Zur Bewertung',()=>{openLesson(...st.returnOral);$('#oral10')?.scrollIntoView?.()}))
  if(oralOn()&&extra.contentRevision!=='10')h+=fold('Inhalte aktualisieren · 10',pick('Paket 10 wählen',importFile,'.zip,.json'))
- if(!oralOn())h+=box('Mündlicher Lernweg · 0.10.1',small('Deine bisherigen Inhalte bleiben erhalten. Lade einmal das private Lernpaket 10.')+pick('Lernpaket 10 auswählen',importFile,'.zip,.json'))
+ if(!oralOn())h+=box('Mündlicher Lernweg · 0.10.2',small('Deine bisherigen Inhalte bleiben erhalten. Lade einmal das private Lernpaket 10.')+pick('Lernpaket 10 auswählen',importFile,'.zip,.json'))
  if(st.breakUntil>Date.now())h+=box('Kurze Pause',para('Weiter ab '+new Date(st.breakUntil).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})+' Uhr. Steh kurz auf und schau in die Ferne.')+btn('Bereit',()=>{st.breakUntil=0;save();draw()}))
  if(!focus)return h+box('Für heute ist genug Zeit verplant',para('Gönn dir eine Pause. Du kannst dein Zeitbudget im Lernplan ändern.')+btn('Lernplan öffnen',()=>go(3)))
  const {t,m,name}=focus
@@ -619,6 +626,17 @@ function preview10(p,raw){
  closePop();finishOral(p,{...x,source:'ChatGPT · eingefügt'})
  })))
 }
+async function pasteOral(p){
+ const key=id,token=p.attempt
+ try{
+ const raw=await navigator.clipboard.readText()
+ if(id!==key||p!==st.oral[key]||p.attempt!==token)return
+ preview10(p,raw)
+ }catch(err){
+ if(id!==key||p!==st.oral[key]||p.attempt!==token)return
+ pop(box('Bewertung einfügen',small(err.name==='Error'?err.message:'Ergebnisblock aus dem Lernchat hier einsetzen.')+field('Bewertung aus ChatGPT',p.paste,bind(p,'paste'))+btn('Bewertung prüfen',()=>{if(id===key&&p===st.oral[key]&&token===p.attempt){closePop();preview10(p,p.paste)}})))
+ }
+}
 function tutorUI(p,v){
  const link=()=>'<a target="_blank" rel="noopener noreferrer" href="'+E(chatURL(st.tutorURL||''))+'">'+(st.tutorURL?'Lernchat öffnen':'ChatGPT öffnen')+'</a>'
  return primary('Lerngespräch starten',async()=>{
@@ -627,13 +645,9 @@ function tutorUI(p,v){
  try{await navigator.clipboard.writeText(txt);ok=true}catch{}
  if(key!==id)return
  p.started=true;st.returnOral=[sub,lesson];if(!save())throw Error('Auftrag konnte nicht zugeordnet werden. Speicher prüfen.')
- pop(box(ok?'Auftrag kopiert':'Auftrag manuell kopieren',(ok?'':field('Alles auswählen und kopieren · enthält Vergleichstexte',txt,()=>{}))+para('1. In deinen PuMa-Chat einfügen und senden.\n2. Sprachmodus starten oder am Stück diktieren. Zum Schluss „Erklärung beendet“ sagen.\n3. Rückfragen beantworten. Sprachmodus beenden, „Ergebnis“ schreiben und den JSON-Block kopieren.')+link()+para('Hier zurückkommen und „Bewertung einfügen“ wählen.')))
+ pop(box(ok?'Auftrag kopiert':'Auftrag manuell kopieren',(ok?'':field('Alles auswählen und kopieren · enthält Vergleichstexte',txt,()=>{}))+para('1. In deinen PuMa-Chat einfügen und senden.\n2. Sprachmodus starten oder am Stück diktieren. Zum Schluss „Erklärung beendet“ sagen.\n3. Rückfragen beantworten. Sprachmodus beenden, „Ergebnis“ schreiben und den JSON-Block kopieren.')+link()+para('Zurück zu „Heute“ oder zur Vorlesung und „Bewertung einfügen“ wählen.')))
  })+small('Kopiert Fragen, Vergleichstexte, verfügbare Quellenauszüge und letzte Schwächen. Erst beim Einfügen in ChatGPT teilst du sie. Kein automatischer Austausch. Für unterbrechungsfreies Sprechen nutze die Tastatur-Diktierfunktion.')+
- btn('Bewertung einfügen',async()=>{
- let raw
- try{raw=await navigator.clipboard.readText()}catch{msg('Öffne „Manuell einfügen“ und füge den Ergebnisblock dort ein.');return}
- if(p===st.oral[id])preview10(p,raw)
- })+fold('Manuell einfügen',field('Bewertung aus ChatGPT',p.paste,bind(p,'paste'))+btn('Bewertung prüfen',()=>preview10(p,p.paste)))+
+ btn('Bewertung einfügen',()=>pasteOral(p))+fold('Manuell einfügen',field('Bewertung aus ChatGPT',p.paste,bind(p,'paste'))+btn('Bewertung prüfen',()=>preview10(p,p.paste)))+
  fold('Denselben Lernchat verwenden',small('Optional einmal die private Chatadresse aus dem Browser eintragen. Keine Freigabe erstellen. In der App kannst du einfach denselben Chat erneut öffnen.')+field('Private Adresse',st.tutorURL||'',v=>{st.chatDraft=v.trim()},'text')+btn('Adresse merken',()=>{let s=st.chatDraft??st.tutorURL??'';delete st.chatDraft;chatURL(s);st.tutorURL=s;save();draw()}))
 }
 function soundLength(b){
@@ -675,7 +689,7 @@ async function bundle10(z){
  for(const [m,b,info] of pending){await io(m,b);st.media[m]={...st.media[m],...info}}
  install(pack)
  }catch(err){st.media=before;throw err}
- msg('Privat gespeichert · '+pending.length+' Podcast(s) · '+summary())
+ msg('Lernpaket gespeichert · '+keys(extra.pilots).filter(k=>extra.pilots[k].seconds&&notebook10(k)).length+' Podcastlinks in der Mediathek'+(pending.length?' · '+pending.length+' Audiodateien importiert':' · Audio online')+' · '+summary())
 }
 function audioPanel(p){
  let audio=keys(st.media).filter(k=>st.media[k].id===id&&st.media[k].type.startsWith('audio'))
@@ -690,6 +704,7 @@ function audioPanel(p){
 function oralPanel(){
  const p=profile(id),v=guide,last=p.history.at(-1),r=assessed(p),so=sub===O
  let out=audioPanel(p)+box('2 · Originalmaterial',para(so?'Arbeite mit den offiziellen Fragen und den Folien. Eigene Notizen sind optional.':'Lies die Originalquelle. Halte die wichtigsten Zusammenhänge in GoodNotes fest. Dein PDF bleibt optional.')+files()+(v.body?fold('Ergänzung · '+v.title,small('KI-Erklärung · '+base(v.path)+' · '+v.page)+para(v.body)+(v.check?para(v.check):'')):''))
+ if(v.note)out+=fold('Hinweis zur Vorlesung',para(v.note))
  if(v.orientation)return out+box('Orientierung',para(v.orientation)+(last?btn('Zu den ersten Prüfungsfragen',()=>openLesson(sub,ordered(sub).find(l=>extra.guides[sub+' / '+l].oral.length))):primary('Durchgesehen',()=>finishOral(p,{score:2,gap:'',feedback:'Orientierung',source:'Lesen'}))))
  if(sub===M&&last&&v.solution?.includes(' · Nächster Schritt'))out+=box('HTW · nach der Erklärung',para(v.solution.split(' · Nächster Schritt')[1].replace(/^[: ]+/,''))+small('Vor dem Start Frist und Versuchslimit prüfen.'))
  const questions=v.oral
