@@ -308,12 +308,13 @@ function start(t,m){
  if(t==='mock'){if(st.done.mock){msg('Bereits als abgegeben markiert. Plane jetzt die Auswertung.');return}pop(box('HTW · eigener Start',para(extra.mock[3])+small('Erst nach der echten Abgabe markieren.')+btn('Bereits abgegeben',()=>{st.done.mock=true;st.minutes[today()]=(st.minutes[today()]||0)+30;save();closePop();draw()})));return}
  st.busy={k:t.k,m,start:Date.now()};if(!oralOn()&&st.flow[t.k]?.phase===4&&t.last&&st.flow[t.k].rated){const f=flowFor(t.k);f.finished=true;f.rated=false;f.phase=1;f.explain=f.recall=f.transfer=''}save();openLesson(t.s,t.l)
 }
-const intro=()=>box('Dein privater Lernraum',para('Wähle PuMa-Lernpaket-09.json aus der Dateien-App. Originaldateien kannst du danach separat ergänzen. Deine Notizen und Lernunterlagen bleiben in diesem Browser.')+pick('Lernpaket wählen',importFile,'',true))
+const intro=()=>box('Dein privater Lernraum',para('Wähle PuMa-Lernpaket-09a.json aus der Dateien-App. Originaldateien kannst du danach separat ergänzen. Deine Notizen und Lernunterlagen bleiben in diesem Browser.')+pick('Lernpaket wählen',importFile,'',true))
 function home(){
  if(!keys(data).length)return intro()
  let tasks=plan(),focus=tasks[0]
  let h=small(new Date().toLocaleDateString('de-DE',{weekday:'long',day:'numeric',month:'long'})+' · '+weekly(today())+' Min. verfügbar')
- if(!oralOn())h+=box('Mündlicher Lernweg · 0.9',small('Deine bisherigen Inhalte bleiben erhalten. Lade einmal das private Lernpaket 09.')+pick('Lernpaket 09 auswählen',importFile,'.json'))
+ if(oralOn()&&extra.contentRevision!=='09a')h+=fold('Inhalte aktualisieren · 09a',pick('PuMa-Lernpaket-09a.json wählen',importFile,'.json'))
+ if(!oralOn())h+=box('Mündlicher Lernweg · 0.9.1',small('Deine bisherigen Inhalte bleiben erhalten. Lade einmal das private Lernpaket 09a.')+pick('Lernpaket 09a auswählen',importFile,'.json'))
  if(st.breakUntil>Date.now())h+=box('Kurze Pause',para('Weiter ab '+new Date(st.breakUntil).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})+' Uhr. Steh kurz auf und schau in die Ferne.')+btn('Bereit',()=>{st.breakUntil=0;save();draw()}))
  if(!focus)return h+box('Für heute ist genug Zeit verplant',para('Gönn dir eine Pause. Du kannst dein Zeitbudget im Lernplan ändern.')+btn('Lernplan öffnen',()=>go(3)))
  const {t,m,name}=focus
@@ -330,7 +331,7 @@ function preview(){if(oralOn())return oralPreview();
 }
 function planner(){
  const d=today(),day=new Date().getDay(),choices=(oralOn()?oralList():topics()).map(t=>t.k)
- return (extra.roadmap?fold('Etappen bis zu den Prüfungen',para(extra.roadmap)):'')+box('Zeit heute',field('Minuten inklusive Pausen',weekly(d),v=>{st.limits[d]=Math.max(0,Math.min(+v,480));save();draw()},'number')+sel('Schwerpunkt',['Automatisch',...choices],st.picks[d]||'Automatisch',v=>{st.picks[d]=v==='Automatisch'?'':v;save();draw()})+small('Fälligkeit, Fehler, nachzuholende Termine und Prüfungsnähe bestimmen die Reihenfolge. ')+btn('Tagesplan ansehen',()=>go(0)))+
+ return (oralOn()?box('Erklärungen bis zur Prüfung',small('Zählt nur vollständig freie, erfolgreiche Durchgänge. Zeitansatz je Einstieg 50 Min., mit noch offenem Audio 75 Min., je Wiederholung 15 Min. Die Vorschau nimmt erfolgreiche Antworten an.')+keys(data).map(s=>{let units=ordered(s).filter(l=>{let v=extra.guides[s+' / '+l];return !v.limited&&!v.orientation}),success=units.filter(l=>st.oral[s+' / '+l]?.history.some(x=>x.round===2&&x.streak)).length;return small(s+' · '+success+' von '+units.length+' frei erklärt'+(end(s)?' · '+date(end(s)):'')+(s===S?' (Zieltermin)':''))}).join('')):'')+(extra.roadmap?fold('Etappen bis zu den Prüfungen',para(extra.roadmap)):'')+box('Zeit heute',field('Minuten inklusive Pausen',weekly(d),v=>{st.limits[d]=Math.max(0,Math.min(+v,480));save();draw()},'number')+sel('Schwerpunkt',['Automatisch',...choices],st.picks[d]||'Automatisch',v=>{st.picks[d]=v==='Automatisch'?'':v;save();draw()})+small('Fälligkeit, Fehler, nachzuholende Termine und Prüfungsnähe bestimmen die Reihenfolge. ')+btn('Tagesplan ansehen',()=>go(0)))+
  fold('Wochenzeiten und Pausen',['Sonntag','Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag'].map((n,i)=>field(n+(extra.starts?.[i]?' ab '+extra.starts[i]:'')+' · Min.',st.week[i],v=>{st.changedWeek=true;st.week[i]=Math.max(0,Math.min(+v,480));save()},'number')).join('')+field('Kurze Pause in Minuten',st.pause,v=>{st.pause=Math.max(1,Math.min(+v,45));save()},'number')+btn(st.holiday?'Ferienmodus beenden':'Ferienmodus · 330 Min.',()=>{st.holiday=!st.holiday;save();draw()}))+
  fold('Die nächsten sieben Tage',preview()+small('Vorschau bei erfolgreichem Abruf. Kartentermine und Probeklausur bleiben bis zur Erledigung sichtbar. Nach jedem Selbsttest wird neu geplant.'))+
  box('Termine', (extra.mock?para('Probeklausur · Vorschlag '+date(extra.mock[1])+' · Frist '+date(extra.mock[2])+'\n'+extra.mock[3])+btn('Status prüfen',()=>start('mock')):'')+keys(data).sort((a,b)=>end(a).localeCompare(end(b))).map(s=>'<div class="item">'+field(s,end(s),v=>{st.dates[s]=v;save();draw()},'date')+small(st.dates[s]?'Eigene Eingabe':extra.dates?.[s]?.[1]||'Termin offen')+'</div>').join(''))+
@@ -487,6 +488,7 @@ function ordered(s){
  const rank=l=>l.startsWith('01')?0:l.startsWith('Termin')?1:2
  return keys(data[s]||{}).filter(l=>extra.guides?.[s+' / '+l]?.oral).sort((a,b)=>s===B?rank(a)-rank(b):0)
 }
+function initialMins(k){return vals(st.media).some(x=>x.id===k&&x.type?.startsWith('audio')&&!st.oral[k]?.heard)?75:50}
 function oralList(d=today()){
  const list=[]
  for(const s of keys(data)){
@@ -501,8 +503,8 @@ function oralList(d=today()){
    const due=whenDue(s,last),priorityPick=st.picks[d]===k
    if(!priorityPick&&!st.miss[k]&&(last&&due>d||days<0&&!last&&s!==S))continue
    const gap=last?last.score<2||!!last.gap:past.gap
-   const priority=(!last?(!started?60:0)+Math.min(60,Math.round(80*left/Math.max(1,days-4)))+(s===M&&started<8?9:0):0)+(priorityPick?1000:0)+(st.miss[k]?200:0)+(gap?130:0)+(last?20+Math.min(60,diff(d,due)*4):10)+(days>=0?Math.max(0,32-days):0)+(past.last&&past.gap?8:0)
-   list.push({s,l,k,last,priority,gap,mins:v.orientation?15:last?15:50})
+   const priority=(days>=0&&days<=5&&last&&!last.streak?24:0)+(last&&!last.streak&&h.filter(y=>y.score>=2&&!y.gap).length<3?80:0)+(last&&days<0?-110:0)+(!last?77:0)+(!last?(!started?60:0)+Math.min(60,Math.round(80*left/Math.max(1,days-4)))+(s===M&&started<8?9:0):0)+(priorityPick?1000:0)+(st.miss[k]?200:0)+(gap?220:0)+(last?20+Math.min(18,diff(d,due)*4):10)+(days>=0?Math.max(0,32-days):0)+(past.last&&past.gap?8:0)
+   list.push({s,l,k,last,priority,gap,mins:v.orientation?15:last?15:initialMins(k)})
   }
  }
  return list.sort((a,b)=>b.priority-a.priority)
@@ -519,8 +521,13 @@ function oralPlan(d=today()){
  if(mock&&mock[1]<=d&&mock[2]>=d&&!st.done.mock)take('mock',30,'Marketing · HTW-Probeklausur')
  const pending=oralList(d),used=new Set()
  let fresh=0,repeat=0
+ for(const [k,p] of Object.entries(st.oral)){
+  if(p.history.at(-1)?.d!==d)continue
+  if(p.history.length>1)repeat++;else fresh++
+  used.add(k.split(' / ')[0])
+ }
  while(pending.length&&room>=15){
-  const ok=t=>t.mins+(items.length?pause:0)<=room&&(t.last?repeat<3:fresh<2)
+  const ok=t=>t.mins+(items.length?pause:0)<=room&&(t.last?repeat<6:fresh<3)
   const next=pending.find(t=>ok(t)&&!used.has(t.s))||pending.find(ok)
   if(!next)break
   take(next,next.mins,next.s);used.add(next.s);pending.splice(pending.indexOf(next),1)
@@ -532,16 +539,16 @@ function oralPlan(d=today()){
 function oralInstruction(s,l){
  const k=s+' / '+l,p=st.oral[k],x=p?.history.at(-1),v=extra.guides[k]
  if(v.orientation)return 'Kursablauf und Prüfungsformat klären. Keine zusätzliche Stoffabfrage.'
- if(!x)return (keys(st.media).some(n=>st.media[n].id===k&&st.media[n].type.startsWith('audio'))?'Podcast hören. ':'')+(s===O?'Offizielle Fragen anhand der Kursfolien erarbeiten und erklären.':'Original erarbeiten, in GoodNotes zusammenfassen und mit Notizen erklären.')
+ if(!x)return (initialMins(k)>50?'Podcast hören. ':'')+(s===O?'Offizielle Fragen anhand der Kursfolien erarbeiten und erklären.':'Original erarbeiten, in GoodNotes zusammenfassen und mit Notizen erklären.')
  return rounds[x.stage]+' · '+(x.gap?'Lücke gezielt klären: '+x.gap:'Erst erklären, danach Rückfragen beantworten.')
 }
 function oralPreview(){
- const prev=st.oral;st.oral=structuredClone(prev)
+ const prev=st.oral,done=st.done;st.oral=structuredClone(prev);st.done={...done}
  try{return Array.from({length:8},(_,i)=>{
  const d=plus(today(),i),tasks=oralPlan(d).filter(x=>x.t)
- for(const x of tasks)if(x.t.k){let p=profile(x.t.k),stage=p.history.at(-1)?.stage||0;p.history.push({d,next:plus(d,[1,2,6][stage]),stage:Math.min(2,stage+1),score:2})}
+ if(tasks.some(x=>x.t==='mock'))st.done.mock=true;for(const x of tasks)if(x.t.k){let p=profile(x.t.k),stage=p.history.at(-1)?.stage||0;p.history.push({d,next:plus(d,[1,2,6][stage]),stage:Math.min(2,stage+1),score:2})}
  return i?'<div class="item"><b>'+date(d)+'</b>'+small(tasks.map(x=>x.name+' '+(x.t.l||'')+' · '+x.m+' Min.').join(' · ')||'Puffer')+'</div>':''
- }).join('')}finally{st.oral=prev}
+ }).join('')}finally{st.oral=prev;st.done=done}
 }
 function assessed(p){return p.history.at(-1)?.stage||0}
 function report(raw,p){
@@ -560,10 +567,14 @@ function finishOral(p,result,d=today()){
  const streak=ok&&round===2?(last?.streak||0)+1:0
  const interval=ok?(round===0?1:round===1?2:Math.min(42,(result.score===3?6:4)*2**Math.min(4,streak-1))):1
  let before=structuredClone(st)
- const minutes=guide.orientation?15:last?15:50
+ const minutes=guide.orientation?15:last?15:initialMins(id)
  p.history.push({...result,d,stage,round,streak,next:plus(d,interval),text:p.text,reply:p.reply,heard:p.heard||false})
  Object.assign(p,{attempt:uid(),text:'',reply:'',paste:'',gap:'',step:0})
- st.minutes[d]=(st.minutes[d]||0)+minutes;delete st.miss[id];if(st.busy.k===id)st.busy={}
+ const rest=Math.max(0,weekly(d)-(st.minutes[d]||0)-minutes)
+ const pause=Math.min(rest,st.pause)
+ st.minutes[d]=(st.minutes[d]||0)+minutes+pause
+ if(pause)st.breakUntil=Date.now()+pause*60000
+ delete st.miss[id];if(st.busy.k===id)st.busy={}
  if(!save()){st=before;draw();throw Error('Kein Speicherplatz. Die Bewertung wurde nicht verbucht.')}
  draw();msg('Gespeichert · '+minutes+' geplante Minuten angerechnet. Nächster Abruf '+date(whenDue(sub,p.history.at(-1))))
 }
