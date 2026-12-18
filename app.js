@@ -24,7 +24,8 @@ function setup(){
 function eligible(s,l){return !/^(00|Übersichten|06 Ohne|12 Klausurvorbereitung|01 Literatur|01 Gesetzbuch|16 04.02)/.test(l)&&!(s===Z&&parseInt(l)>=12)&&!(s===B&&/^(02|04)/.test(l))}
 function phaseOf(k){const f=st.flow?.[k];return f?.finished?4:f?.phase??0}
 function lessonChoices(s){if(extra.oralVersion===9)return ordered(s);const units=keys(data[s]||{}).filter(l=>eligible(s,l));let i=units.findIndex(l=>phaseOf(s+' / '+l)<4);return i<0?units:units.slice(0,i+1)}
-function selectCurrent(){if(!Object.hasOwn(data,sub))sub=keys(data)[0]||'';let v=data[sub]||{};if(!lessonChoices(sub).includes(lesson))lesson=lessonChoices(sub)[0]||'';g=v[lesson]||empty();id=sub+' / '+lesson;guide=extra.guides?.[id]||{}}
+function visibleSubjects(){return keys(data).filter(x=>lessonChoices(x).length>0)}
+function selectCurrent(){if(!visibleSubjects().includes(sub))sub=visibleSubjects()[0]||'';let v=data[sub]||{};if(!lessonChoices(sub).includes(lesson))lesson=lessonChoices(sub)[0]||'';g=v[lesson]||empty();id=sub+' / '+lesson;guide=extra.guides?.[id]||{}}
 function msg(t,bad=false){let n=$('#msg');n.hidden=!t;n.className=bad?'bad':'';n.textContent=t;n.onclick=()=>n.hidden=true}
 function save(){try{if(lock)throw Error();localStorage.setItem('puma06',JSON.stringify(st));$('#save').textContent='Lokal gespeichert';return true}catch{$('#save').textContent='Nicht gespeichert';msg('Speichern blockiert. Exportiere eine Sicherung und prüfe den Speicherplatz. Keine Websitedaten löschen.',true);return false}}
 function act(fn){let i=callbacks.push(fn)-1;return i}
@@ -35,7 +36,7 @@ for(let [event,k] of [['click','b'],['input','i'],['change','c']])document.addEv
 function closePop(){document.onselectionchange=null; $('#modal').close();$('#inside').replaceChildren();if(url)URL.revokeObjectURL(url);url=''}
 function pop(h){$('#inside').innerHTML=h;$('#modal').showModal();$('#modal').scrollTop=0}
 $('#close').onclick=closePop;$('#modal').oncancel=closePop;
-function go(n){tab=n;draw();window.scrollTo(0,0)}
+function go(n){const before=tab;tab=n;try{draw()}catch(error){tab=before;throw error}window.scrollTo(0,0)}
 function openLesson(s,l){const target=l||lessonChoices(s)[0]||'';if(!lessonChoices(s).includes(target)){msg('Arbeite die Vorlesungen der Reihe nach durch. Die nächste wird nach Abschluss der aktuellen freigeschaltet.');return}sub=s;lesson=target;selectCurrent();st.last=[sub,lesson];save();go(1)}
 function download(b,n){let a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=n;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
 const summary=()=>keys(data).length+' Fächer · '+vals(data).reduce((n,v)=>n+keys(v).length,0)+' Einträge';
@@ -265,7 +266,7 @@ async function openFile(path,page=1){
  const b=await getBlob(path),n=base(path),ext=n.split('.').pop().toLowerCase();if(request!==pendingSource||owner!==id)return;closePop()
  if(['txt','md'].includes(ext)){pop(box(n,para(await b.text())));return}
  if(ext!=='pdf'){download(b,n);return}
- url=URL.createObjectURL(new Blob([await b.arrayBuffer()],{type:'application/pdf'}))
+ url=URL.createObjectURL(new Blob([b],{type:'application/pdf'}))
  pop(box(n,`<a href="${url}#page=${page}" target="_blank" rel="noopener">PDF in eigenem Tab öffnen</a><iframe title="PDF" src="${url}#page=${page}"></iframe>`))
 }
 async function reader(path,page=1,end=0){
@@ -281,7 +282,7 @@ async function reader(path,page=1,end=0){
  }
  if(owner!==id||request!==pendingSource)return
  let n=page
- let selection='';const show=()=>{selection='';pop(box(base(path),(end?small('Leseauftrag · '+page+(end!==page?'–'+end:'')+(n===end?' · Ende des Abschnitts':'')):'')+row(btn('Zurück',()=>{if(n>1){n--;show()}})+small(n+' / '+pages.length)+btn('Weiter',()=>{if(n<pages.length){n++;show()}}))+field('Seite oder Folie',n,v=>{n=Math.max(1,Math.min(pages.length,Math.floor(+v)||1));show()},'number')+small('Extrahierter Text · Layout, Bilder und Handschrift im Original prüfen.')+'<div class="read">'+E(pages[n-1]||'Bildseite. Bitte Original öffnen.')+'</div>'+primary('Auswahl merken',()=>{let t=(window.getSelection()?.toString()||selection).trim();if(!t||!pages[n-1].includes(t)){alert('Markiere erst eine Textstelle auf dieser Seite.');return}(st.pins[id]??=[]).push({path,n,t});save();closePop();draw()})+(has(path)?btn('Original öffnen',()=>openFile(path,n)):'')));document.onselectionchange=()=>{const t=window.getSelection()?.toString();if(t&&pages[n-1].includes(t))selection=t}};show()
+ let selection='';const show=()=>{selection='';pop(box(base(path),(end?small('Leseauftrag · '+page+(end!==page?'–'+end:'')+(n===end?' · Ende des Abschnitts':'')):'')+row(btn('Zurück',()=>{if(n>1){n--;show()}})+small(n+' / '+pages.length)+btn('Weiter',()=>{if(n<pages.length){n++;show()}}))+field('Seite oder Folie',n,v=>{n=Math.max(1,Math.min(pages.length,Math.floor(+v)||1));show()},'number')+small('Textansicht · Für Schaubilder und Handschrift unten das Original öffnen. Auf dem iPad ggf. zur angezeigten Seite blättern.')+'<div class="read">'+E(pages[n-1]||'Bildseite. Bitte Original öffnen.')+'</div>'+primary('Auswahl merken',()=>{let t=(window.getSelection()?.toString()||selection).trim();if(!t||!pages[n-1].includes(t)){alert('Markiere erst eine Textstelle auf dieser Seite.');return}(st.pins[id]??=[]).push({path,n,t});save();closePop();draw()})+(has(path)?btn('Original öffnen',()=>openFile(path,n)):'')));document.onselectionchange=()=>{const t=window.getSelection()?.toString();if(t&&pages[n-1].includes(t))selection=t}};show()
 }
 function fileRow(n){
  let k=sub+'/'+n,available=has(k),text=has('Text/'+k+'.json');
@@ -379,7 +380,7 @@ function home(){
  if(id===target&&st.oral[target]?.started)return pasteOral(st.oral[target])
  })+btn('Zur Bewertung',()=>{openLesson(...st.returnOral);$('#oral10')?.scrollIntoView?.()}))
  if(oralOn()&&extra.contentRevision!=='10')h+=fold('Inhalte aktualisieren · 10',pick('Paket 10 wählen',importFile,'.zip,.json'))
- if(!oralOn())h+=box('Mündlicher Lernweg · 0.10.3',small('Deine bisherigen Inhalte bleiben erhalten. Lade einmal das private Lernpaket 10.')+pick('Lernpaket 10 auswählen',importFile,'.zip,.json'))
+ if(!oralOn())h+=box('Mündlicher Lernweg · 0.10.4',small('Deine bisherigen Inhalte bleiben erhalten. Lade einmal das private Lernpaket 10.')+pick('Lernpaket 10 auswählen',importFile,'.zip,.json'))
  if(st.breakUntil>Date.now())h+=box('Kurze Pause',para('Weiter ab '+new Date(st.breakUntil).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})+' Uhr. Steh kurz auf und schau in die Ferne.')+btn('Bereit',()=>{st.breakUntil=0;save();draw()}))
  if(!focus)return h+box('Für heute ist genug Zeit verplant',para('Gönn dir eine Pause. Du kannst dein Zeitbudget im Lernplan ändern.')+btn('Lernplan öffnen',()=>go(3)))
  const {t,m,name}=focus
@@ -438,7 +439,7 @@ function record(r,d){
 function lessonView(){
  if(!sub)return intro()
  const d=st.draft['work'+id]??={},q=task(sub,lesson),a=stats(id),i=g.questions.indexOf(q),k=oldKey(),f=flowFor(id),src=firstSource()
- const due=st.miss[id]?btn('Normale Priorität wiederherstellen',()=>{st.miss[id]=false;save();draw()}):btn('Im Lernplan vorziehen',()=>{st.miss[id]=true;save();draw()})
+ const due=st.miss[id]?btn('Normale Priorität wiederherstellen',()=>{st.miss[id]=false;save();draw()}):btn('Im Lernplan vorziehen',()=>{st.miss[id]=true;save();draw();msg('Für die nächste Planung höher gewichtet. Die aktuelle Runde bleibt erhalten.')})
  let stage=''
  if(f.phase===0){
   const source=src?(has(sub+'/'+src)?btn('Erste Quelle öffnen · '+base(src),()=>openFile(sub+'/'+src)):small(needPart(sub+'/'+src))):''
@@ -456,7 +457,7 @@ function lessonView(){
  }else{
   stage=box('Lerneinheit abgeschlossen',(guide.solution&&q===guide.q?box('Anwendung vergleichen',small('KI-Lösung · '+base(src)+' · '+guide.page)+para(guide.solution)+field('Welche Annahme oder welcher Schritt fehlte?',d.error,bind(d,'error'))):'')+para('Deine Erklärung und Anwendung bleiben lokal gespeichert. Die Wiederholungsplanung nutzt deine eigenen Abrufe, Fehler und späteren Wiederholungen; diese Selbsteinschätzung ersetzt keine automatische fachliche Bewertung.')+row(['Noch unsicher','Mit Hilfe','Frei abgerufen','Neu angewandt'].map((t,j)=>btn(t,()=>record(j,d))).join(''))+btn('Lernweg erneut beginnen',()=>phaseAdvance(f,1)))
  }
- return box('Fach und Vorlesung',sel('Fach',keys(data),sub,s=>openLesson(s,''))+sel('Vorlesung',lessonChoices(sub),lesson,l=>openLesson(sub,l))+row('<span class="pill">'+(oralOn()?'Mündlich · '+(st.oral[id]?.history.length||0)+' Runden':levels[a.stage])+'</span>'+(st.miss[id]?btn('Normale Priorität wiederherstellen',()=>{delete st.miss[id];save();draw()}):btn('Im Lernplan vorziehen',()=>{st.miss[id]=true;save();draw()}))+btn('Eigene Lernkarte schreiben',()=>editCard())))+
+ return box('Fach und Vorlesung',sel('Fach',visibleSubjects(),sub,s=>openLesson(s,''))+sel('Vorlesung',lessonChoices(sub),lesson,l=>openLesson(sub,l))+row('<span class="pill">'+(oralOn()?'Mündlich · '+(st.oral[id]?.history.length||0)+' Runden':levels[a.stage])+'</span>'+(st.miss[id]?btn('Normale Priorität wiederherstellen',()=>{delete st.miss[id];save();draw()}):btn('Im Lernplan vorziehen',()=>{st.miss[id]=true;save();draw();msg('Für die nächste Planung höher gewichtet. Die aktuelle Runde bleibt erhalten.')}))+btn('Eigene Lernkarte schreiben',()=>editCard())))+
  (oralOn()&&guide.oral?oralPanel()+fold('Frühere Übungen und Einträge aus 0.8',stage+g.questions.map((_,j)=>answer(j)).join('')): box('Dein Lernweg',flowStepper(f)+clockUI()+small(st.busy.k===id?st.busy.m+' Min. · '+elapsed():'Erst erschließen, dann prüfen'))+stage+(f.phase>0&&guide.body?fold('Unterricht nachlesen',para(guide.body)+(guide.check?para(guide.check):'')):'')+lessonMedia(id))+
  fold('Kurznotiz, Skizze oder Frage (optional)',small('Deine Mitschrift bleibt in GoodNotes. Diese Ergänzungen werden nur hier auf dem Gerät gespeichert.')+field('Kurze Notiz zur Vorlesung',st.notes[k]??old[k]??'',bind(st.notes,k))+additions(id)+(st.pins[id]||[]).map(p=>'<div class="item"><mark>'+E(p.t)+'</mark>'+small(base(p.path)+' · S. '+p.n)+btn('Fundstelle',()=>reader(p.path,p.n))+'</div>').join('')+btn('Skizze mit Stift oder Finger',sketch)+fold('Fragen & Antworten · '+st.qa.filter(a=>[id,k].includes(a.g)).length,qaForm()))+
  (oralOn()?'': '<div id="lesson-materials">'+fold('Material dieser Vorlesung · '+(g.original.length+g.goodnotes.length+(st.custom[id]?.length||0)),files(),false)+'</div>')+
@@ -490,7 +491,7 @@ function dueCards(d=today()){return st.cards.filter(c=>c.due<=d&&phaseOf(c.s+' /
 function editCard(c,q){
  const obj={...(c||{s:sub,l:lesson,level:0,due:today(),miss:0,key:uid(),q:q?.q||'',a:q?.a||'',source:q?.ref||q?.source||'Eigene Karte'})}
  if(q){for(let s of keys(data))for(let l of keys(data[s]))if(q.g===s+' / '+l||s===G&&q.g===l){obj.s=s;obj.l=l}}
- pop(box('Karte · '+obj.s,field('Frage',obj.q,v=>obj.q=v)+field('Kurze Antwort',obj.a,v=>obj.a=v)+field('Hinweis oder Eselsbrücke',obj.hint,v=>obj.hint=v,'text')+field('Quelle',obj.source,v=>obj.source=v,'text')+row(primary('Speichern',()=>{if(!obj.q.trim()||!obj.a.trim())return alert('Frage und Antwort fehlen.');if(c)Object.assign(c,obj);else st.cards.push(obj);save();closePop();draw()})+(c?btn('Löschen',()=>{if(confirm('Karte wirklich löschen?')){st.paused[c.key]=true;st.cards=st.cards.filter(a=>a!==c);deck=deck.filter(a=>a!==c);save();closePop();draw()}},'danger'):''))))
+ pop(box('Karte · '+obj.s,small('Frage und kurze Antwort für „Wiederholen“. Diese Karte gehört zu '+obj.l+'.')+field('Frage',obj.q,v=>obj.q=v)+field('Kurze Antwort',obj.a,v=>obj.a=v)+field('Hinweis oder Eselsbrücke',obj.hint,v=>obj.hint=v,'text')+field('Quelle',obj.source,v=>obj.source=v,'text')+row(primary('Speichern',()=>{if(!obj.q.trim()||!obj.a.trim())return alert('Frage und Antwort fehlen.');if(c)Object.assign(c,obj);else st.cards.push(obj);save();closePop();draw()})+(c?btn('Löschen',()=>{if(confirm('Karte wirklich löschen?')){st.paused[c.key]=true;st.cards=st.cards.filter(a=>a!==c);deck=deck.filter(a=>a!==c);save();closePop();draw()}},'danger'):''))))
 }
 let session=false,turns=0
 function resetRound(){deck=[];shown=false;session=false;turns=0;draw()}
@@ -524,7 +525,7 @@ function sizing(){
  let app=$('#app'),v=document.createElement('iframe');v.title='Lokale Layoutprüfung';v.style='position:fixed;left:-5000px;top:0;height:830px;width:390px;max-width:none;visibility:hidden'
  $('#inside').appendChild(v)
  const run=async()=>{let doc=v.contentDocument, target=doc.querySelector('main')
- let saved=callbacks.slice(),html=[home,lessonView,review,planner,media,settings].map((fn,i)=>'<h1>'+tabs[i]+'</h1>'+fn());callbacks=saved
+ let saved=callbacks.slice(),html;try{html=[home,lessonView,review,planner,media,settings].map((fn,i)=>'<h1>'+tabs[i]+'</h1>'+fn())}finally{callbacks=saved}
  for(let width of [375,820,1024]){
  v.style.width=width+'px';let failures=[]
  html.forEach((h,i)=>{target.innerHTML=h;if(doc.documentElement.scrollWidth>doc.documentElement.clientWidth+1)failures.push(tabs[i])})
@@ -660,6 +661,7 @@ function tutorText(p,v){
  'Antworte zunächst nur „Ich höre zu“. Ich erkläre die Leitfragen zusammenhängend. Warte bei Pausen und Teilnachrichten bis zu „Erklärung beendet“. Keine Tipps, Bewertung oder Musterantwort vorher.',
  'Rekonstruiere intern meine Aussagen je Leitfrage. Stelle danach einzeln zwei bis vier kurze Rückfragen und warte nach jeder auf meine Antwort. Beginne mit einer konkreten Aussage oder Auslassung von mir. Passe die nächste Frage an die letzte Antwort an. Nutze vorbereitete Impulse nur bei Bedarf. Gehe von einem Hinweis über ein Gegenbeispiel zur Selbstkorrektur. Prüfe mindestens eine Übertragung. Frage nach tatsächlich genutzten Hilfen. Beurteile Sprache nach Fachbegriffen, nicht nach Versprechern.',
  sub===O?'Nur offizielle Prüfungsfragen. Variiere höchstens das Beispiel innerhalb dieser Fragen.':sub===B?'Lass mich Beträge und Auswirkungen getrennt begründen und ändere einen Zahlungszeitpunkt.':sub===M?'Nutze Lerncheck und Lernziele, teste an einem anderen Träger. Keine Testversuche oder Klausurlösungen.':sub===S?'Prüfe die Argumentation und Quellenkritik am eigenen Vortrag.':/Zivilrecht/.test(id)?'Ändere ein Fallmerkmal. Fordere Begründung anhand des Sachverhalts und soweit eingeführt Subsumtion.':'Lass mich das Prinzip an einer veränderten Situation begründen.',
+ 'Der Leseauftrag nennt den vorgesehenen Umfang. Nur die tatsächlich beigefügten Auszüge sind Belege. Nutze Seitenangaben aus dem jeweiligen Auszug. Bei Seiten ohne Bildinhalt, Schaubildern oder weiteren Dateien ohne beigefügten Text gezielt nachfragen und keine Inhalte voraussetzen.',
  'Quellenrang: Originalauszüge vor KI-Vorschlägen. Notizen sind keine Dozentenaussagen. Nur der mitgelieferte Ausschnitt liegt vor. Unleserliches und grafische Zusammenhänge nicht ergänzen. Unbelegtes explizit offenlassen und nicht abwerten. Bei unzureichender Grundlage keine Bewertung importieren lassen.',
  'Erst am Ende: differenziere Erstleistung und Selbstkorrektur, nenne konkrete Stärken, Fehler, fehlende Verknüpfungen, korrigierte Begründung samt verfügbarer Fundstelle und nächste Übung. Bewerte '+dimensions.join(', ')+' in dieser Reihenfolge jeweils 0 fehlt, 1 lückenhaft, 2 tragfähig, 3 präzise und übertragen. Erlaubte Notizen in Runde 1 sind kein Fehler.',
  'Auf „Ergebnis“ nach dem Gespräch nur einen kopierbaren JSON-Block wie unten, id und runde exakt übernehmen, Beispielwerte ersetzen. fehler, zusammenhang, unsicher und luecke nur für noch offene Befunde, sonst jeweils leerer String, maximal je 350 Zeichen. Keine persönlichen Daten. '+JSON.stringify(result),
@@ -780,9 +782,15 @@ function oralPanel(){
 }
 
 function draw(){
- callbacks=[];$('#msg').hidden=true
- $('nav').innerHTML=tabs.map((x,j)=>`<button data-b="${act(()=>go(j))}" class="${tab===j?'on':''}" aria-current="${tab===j?'page':'false'}"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="${icons[j]}"/></svg>${x}</button>`).join('')
- $('#app').innerHTML='<h1>'+tabs[tab]+'</h1>'+[home,lessonView,review,planner,media,settings][tab]()
+ const previous=callbacks
+ callbacks=[]
+ try{
+ $('#msg').hidden=true
+ const nextNav=tabs.map((x,j)=>`<button data-b="${act(()=>go(j))}" class="${tab===j?'on':''}" aria-current="${tab===j?'page':'false'}"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="${icons[j]}"/></svg>${x}</button>`).join('')
+ const content='<h1>'+tabs[tab]+'</h1>'+[home,lessonView,review,planner,media,settings][tab]()
+ $('nav').innerHTML=nextNav
+ $('#app').innerHTML=content
+ }catch(err){callbacks=previous;throw err}
  if(lock)msg('Speicher nicht verfügbar oder Daten unlesbar. Nichts löschen. Änderungen werden nicht gespeichert.',true)
 }
 setup();draw()
