@@ -33,7 +33,7 @@ const btn=(t,fn,c='')=>`<button class="${c}" data-b="${act(fn)}">${E(t)}</button
 sel=(label,items,v,fn)=>`<select aria-label="${E(label)}" data-c="${act(fn)}">${items.map(i=>`<option value="${E(i)}" ${i===v?'selected':''}>${E(i)}</option>`).join('')}</select>`,
 field=(label,v,fn,type='area')=>`<label>${E(label)}${type==='area'?`<textarea data-i="${act(fn)}">${E(v)}</textarea>`:`<input type="${type}" value="${E(v)}" data-${type==='text'?'i':'c'}="${act(fn)}">`}</label>`;
 for(let [event,k] of [['click','b'],['input','i'],['change','c']])document.addEventListener(event,async e=>{let el=e.target.closest('[data-'+k+']');if(el)try{await callbacks[el.dataset[k]](el.value,el)}catch(error){console.error(error);if($('#modal').open)closePop();msg(error.message||'Aktion fehlgeschlagen.',true)}})
-function closePop(){document.onselectionchange=null; $('#modal').close();$('#inside').replaceChildren();if(url)URL.revokeObjectURL(url);url=''}
+function closePop(){if(endPdf){endPdf();endPdf=null}document.onselectionchange=null; $('#modal').close();$('#inside').replaceChildren();if(url)URL.revokeObjectURL(url);url=''}
 function pop(h){$('#inside').innerHTML=h;$('#modal').showModal();$('#modal').scrollTop=0}
 $('#close').onclick=closePop;$('#modal').oncancel=closePop;
 function go(n){const before=tab;tab=n;try{draw()}catch(error){tab=before;throw error}window.scrollTo(0,0)}
@@ -139,7 +139,7 @@ async function putPart(z){
  if(b.size!==Math.min(size,end-i*size)||hash!==hashes[i])throw Error('Teil '+(i+1)+' beschädigt. Bitte erneut laden.')
  if(!pieces){await io('partsManifest',spec);pieces=spec}
  await io('part:'+i,new Blob([await b.arrayBuffer()]));ready.add(i)
- if(i===0&&(!extra.guides||!st.partsInstalled)){
+ if(i===0&&!extra.guides){
   const pack=JSON.parse(await b.slice(0,files[0][2]).text())
   install(pack);st.partsInstalled=true;save()
  }
@@ -227,7 +227,7 @@ async function digest(a){return Array.from(new Uint8Array(await crypto.subtle.di
 function sources103(){
  const v=guide
  if(!v.path)return []
- const rule=extra.edition==='10b'&&guideRules[fingerprint(id)]
+ const rule=['10b','10c'].includes(extra.edition)&&guideRules[fingerprint(id)]
  if(rule&&(fingerprint(JSON.stringify([v.path,v.page,v.evidence||[],v.oral]))!==rule[0]||![...g.original,...g.goodnotes].includes(v.path)))return []
  return [[sub+'/'+v.path,rule?rule[1]:String(v.page||'').match(/^\d+(?:[–-]\d+)?/)?.[0]||''],...(rule?rule[2].map(([i,r])=>[sub+'/'+g.original[i],r]):[])]
 }
@@ -239,9 +239,9 @@ function controls103([path,r]){
  const read=r.split(', ').filter(Boolean).map(block=>{
   const [a,b]=block.split(/[–-]/).map(Number)
   const name=(pdf?'S. ':'Folie ')+block+' lesen'
-  return text?btn(name,()=>reader(path,a,b||a)):pdf&&has(path)?btn(name+' (PDF)',()=>openFile(path,a)):''
+  return pdf&&has(path)?btn(name,()=>openFile(path,a)):text?btn(name,()=>reader(path,a,b||a)):''
  }).join('')
- return '<div class="item"><b>'+E(base(path))+'</b>'+row((has(path)?btn(pdf?'Original-PDF öffnen':/\.pptx$/i.test(path)?'Folien herunterladen':'Quelle öffnen',()=>openFile(path)):small(needPart(path)))+read)+'</div>'
+ return '<div class="item"><b>'+E(base(path))+'</b>'+row((has(path)?btn(pdf?'Original-PDF öffnen':/\.pptx$/i.test(path)?'Folien herunterladen':'Quelle öffnen',()=>openFile(path)):small(needPart(path)))+read+(pdf&&text&&has(path)?btn('Text markieren',()=>reader(path,parseInt(r)||1)) :''))+'</div>'
 }
 let pendingSource=0
 async function getBlob(path){
@@ -261,13 +261,124 @@ async function getBlob(path){
  throw problem||Error('Datei fehlt auf diesem Gerät. '+needPart(k))
 }
 const has=k=>stored.has(k.normalize())||!!indices[k.normalize()]
+let endPdf=null
+async function viewPDF(path,blob,start){
+ const dlg=$('#modal'),sy=window.scrollY
+ const fileURL=url=URL.createObjectURL(new Blob([blob],{type:'application/pdf'}))
+ let dead=false,job,doc,zoom=1,frame=0,ro,slots=[],width=0,active=1,first,desired=new Set(),queue=[],running=false
+ const clamp=(n,lo,hi)=>Math.max(lo,Math.min(hi,n))
+ dlg.classList.add('pdfMode')
+ document.documentElement.classList.add('reading')
+ document.body.style.top=-sy+'px'
+ pop('<div class="pdfTools"><b>'+E(base(path))+'</b><div><button id="minus" aria-label="Verkleinern">−</button><button id="scale" aria-label="Auf Breite einpassen">100 %</button><button id="plus" aria-label="Vergrößern">+</button><input id="pnum" type="number" inputmode="numeric" min="1" aria-label="Seite"><span id="pcnt"></span><a id="separate" target="_blank" rel="noopener" href="'+fileURL+'#page='+start+'">Separat öffnen ↗</a></div></div><div id="paper" tabindex="0" aria-label="PDF-Seiten"><div id="sheetList">PDF wird geladen …</div></div>')
+ const area=$('#paper'),list=$('#sheetList'),num=$('#pnum')
+ endPdf=()=>{
+  dead=true;cancelAnimationFrame(frame);ro?.disconnect()
+  for(const s of slots)release(s)
+  job?.destroy().catch(()=>{})
+  dlg.classList.remove('pdfMode');document.documentElement.classList.remove('reading')
+  document.body.style.top='';window.scrollTo(0,sy)
+ }
+ function release(s){
+  s.task?.cancel();s.task=null
+  if(s.c){s.c.width=s.c.height=0;s.c.remove();s.c=null}
+ }
+ function position(y){
+  let l=0,h=slots.length-1
+  while(l<h){const mid=(l+h+1)>>1;if(slots[mid].el.offsetTop<=y)l=mid;else h=mid-1}
+  return l
+ }
+ function jump(n){
+  const i=clamp(Math.round(+n||1),1,slots.length)-1
+  area.scrollTop=slots[i].el.offsetTop;num.value=i+1;refresh()
+ }
+ function layout(z=zoom,initial=false){
+  if(dead||!slots.length)return
+  const i=initial?0:position(area.scrollTop+1),s=slots[i].el,ratio=(area.scrollTop-s.offsetTop)/Math.max(1,s.clientHeight)
+  const center=(area.scrollLeft+area.clientWidth/2)/Math.max(1,list.clientWidth)
+  zoom=clamp(z,1,3);width=area.clientWidth;list.style.width=Math.floor(width*zoom)+'px'
+  $('#scale').textContent=Math.round(zoom*100)+' %'
+  for(const item of slots)release(item)
+  if(initial)jump(start)
+  else{area.scrollTop=s.offsetTop+ratio*s.clientHeight;area.scrollLeft=center*list.clientWidth-width/2;refresh()}
+ }
+ async function paint(){
+  if(running||dead)return
+  running=true
+  try{
+   while(queue.length&&!dead){
+    const s=queue.shift()
+    if(s.c||!desired.has(s))continue
+    try{
+     const pg=await doc.getPage(s.n)
+     if(dead||!desired.has(s))continue
+     const natural=pg.getViewport({scale:1}),factor=Math.min(2,window.devicePixelRatio||1)
+     const scale=Math.min(s.el.clientWidth*factor/natural.width,Math.sqrt(3300000/(natural.width*natural.height)),4000/Math.max(natural.width,natural.height))
+     const v=pg.getViewport({scale}),c=s.c=document.createElement('canvas')
+     c.width=Math.floor(v.width);c.height=Math.floor(v.height);c.setAttribute('aria-label','PDF-Seite '+s.n)
+     s.el.replaceChildren(c)
+     s.task=pg.render({canvasContext:c.getContext('2d',{alpha:false}),viewport:v})
+     await s.task.promise;s.task=null;pg.cleanup()
+    }catch(err){
+     if(!dead&&err.name!=='RenderingCancelledException'){release(s);s.el.textContent='Seite '+s.n+' bitte separat öffnen.'}
+    }
+   }
+  }finally{running=false}
+ }
+ function refresh(){
+  if(dead||!slots.length)return
+  let i=position(area.scrollTop+3),j=position(area.scrollTop+area.clientHeight)
+  active=position(area.scrollTop+area.clientHeight*.24)+1
+  if(document.activeElement!==num)num.value=active
+  $('#separate').href=fileURL+'#page='+active
+  queue=slots.slice(i,j+2);if(i)queue.push(slots[i-1])
+  let wanted=new Set(queue)
+  for(const s of desired)if(!wanted.has(s))release(s)
+  desired=wanted;paint()
+ }
+ try{
+  const lib=await import('./pdf056.js')
+  if(dead)return
+  lib.GlobalWorkerOptions.workerSrc=new URL('./pdfworker056.js',document.baseURI).href
+  const data=new Uint8Array(await blob.arrayBuffer())
+  if(dead)return
+  job=lib.getDocument({data,isEvalSupported:false,useSystemFonts:true,useWasm:false,enableXfa:false})
+  doc=await job.promise
+  if(dead)return
+  first=await doc.getPage(1)
+  if(dead)return
+  let size=first.getViewport({scale:1});list.replaceChildren()
+  const fragment=document.createDocumentFragment()
+  for(let n=1;n<=doc.numPages;n++){
+   const el=document.createElement('section')
+   el.className='pageSlot';el.style.aspectRatio=size.width+'/'+size.height;el.dataset.page=n
+   slots.push({el,n});fragment.append(el)
+  }
+  list.append(fragment);num.max=doc.numPages;$('#pcnt').textContent='/ '+doc.numPages
+  num.onchange=()=>jump(num.value);num.onkeydown=e=>{if(e.key==='Enter')num.blur()}
+  $('#minus').onclick=()=>layout(zoom-.25);$('#plus').onclick=()=>layout(zoom+.25);$('#scale').onclick=()=>layout(1)
+  area.onscroll=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(refresh)}
+  ro=new ResizeObserver(()=>{if(!dead&&area.clientWidth!==width)layout()})
+  layout(1,true);ro.observe(area)
+  // Load true dimensions for mixed paper sizes without shifting the current page.
+  for(let i=0;i<slots.length&&!dead;i+=12){
+   const part=slots.slice(i,i+12)
+   const sizes=await Promise.all(part.map(s=>doc.getPage(s.n).then(pg=>pg.getViewport({scale:1})).catch(()=>size)))
+   if(dead)return
+   if(sizes.every(v=>v.width===size.width&&v.height===size.height))continue
+   const ref=slots[position(area.scrollTop+1)].el,offset=area.scrollTop-ref.offsetTop
+   part.forEach((s,j)=>{s.el.style.aspectRatio=sizes[j].width+'/'+sizes[j].height})
+   area.scrollTop=ref.offsetTop+offset;refresh()
+  }
+ }catch(err){if(!dead){list.textContent='Diese PDF lässt sich hier nicht darstellen. Bitte „Separat öffnen“ wählen.';console.error(err.message)}}
+}
+
 async function openFile(path,page=1){
  const request=++pendingSource,owner=id
  const b=await getBlob(path),n=base(path),ext=n.split('.').pop().toLowerCase();if(request!==pendingSource||owner!==id)return;closePop()
  if(['txt','md'].includes(ext)){pop(box(n,para(await b.text())));return}
  if(ext!=='pdf'){download(b,n);return}
- url=URL.createObjectURL(new Blob([b],{type:'application/pdf'}))
- pop(box(n,`<a href="${url}#page=${page}" target="_blank" rel="noopener">PDF in eigenem Tab öffnen</a><iframe title="PDF" src="${url}#page=${page}"></iframe>`))
+ return viewPDF(path,b,page)
 }
 async function reader(path,page=1,end=0){
  const request=++pendingSource,owner=id
@@ -380,7 +491,7 @@ function home(){
  if(id===target&&st.oral[target]?.started)return pasteOral(st.oral[target])
  })+btn('Zur Bewertung',()=>{openLesson(...st.returnOral);$('#oral10')?.scrollIntoView?.()}))
  if(oralOn()&&extra.contentRevision!=='10')h+=fold('Inhalte aktualisieren · 10',pick('Paket 10 wählen',importFile,'.zip,.json'))
- if(!oralOn())h+=box('Mündlicher Lernweg · 0.10.4',small('Deine bisherigen Inhalte bleiben erhalten. Lade einmal das private Lernpaket 10.')+pick('Lernpaket 10 auswählen',importFile,'.zip,.json'))
+ if(!oralOn())h+=box('Mündlicher Lernweg · 0.11.0',small('Deine bisherigen Inhalte bleiben erhalten. Lade einmal das private Lernpaket 10.')+pick('Lernpaket 10 auswählen',importFile,'.zip,.json'))
  if(st.breakUntil>Date.now())h+=box('Kurze Pause',para('Weiter ab '+new Date(st.breakUntil).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})+' Uhr. Steh kurz auf und schau in die Ferne.')+btn('Bereit',()=>{st.breakUntil=0;save();draw()}))
  if(!focus)return h+box('Für heute ist genug Zeit verplant',para('Gönn dir eine Pause. Du kannst dein Zeitbudget im Lernplan ändern.')+btn('Lernplan öffnen',()=>go(3)))
  const {t,m,name}=focus
@@ -554,7 +665,7 @@ function ordered(s){
  const rank=l=>l.startsWith('01')?0:l.startsWith('Termin')?1:2
  return keys(data[s]||{}).filter(l=>extra.guides?.[s+' / '+l]?.oral).sort((a,b)=>s===B?rank(a)-rank(b):0)
 }
-function initialMins(k){return (extra.guides?.[k]?.orientation?15:50)+(st.oral[k]?.heard?0:soundMinutes(k))}
+function initialMins(k){return (extra.guides?.[k]?.orientation?15:k.startsWith(O+' / ')?Math.min(45,15+5*(extra.guides[k]?.oral?.length||1)):50)+(st.oral[k]?.heard?0:soundMinutes(k))}
 function oralList(d=today()){
  const list=[]
  for(const s of keys(data)){
@@ -604,8 +715,8 @@ function oralPlan(d=today()){
 }
 function oralInstruction(s,l){
  const k=s+' / '+l,p=st.oral[k],x=p?.history.at(-1),v=extra.guides[k]
- if(v.orientation)return 'Kursablauf und Prüfungsformat klären. Keine zusätzliche Stoffabfrage.'
- if(!x)return (initialMins(k)>50?'Podcast hören · '+soundMinutes(k)+' Min. zusätzlich zur Erarbeitung, im Block enthalten. ':'')+(s===O?'Offizielle Fragen anhand der Kursfolien erarbeiten und erklären.':'Original erarbeiten, in GoodNotes zusammenfassen und mit Notizen erklären.')
+ if(v.orientation)return (!p?.heard&&soundMinutes(k)?'Podcast · '+soundMinutes(k)+' Min. im Block enthalten. ':'')+'Kursablauf und Prüfungsformat klären. Keine Mitschrift nötig.'
+ if(!x)return (!p?.heard&&soundMinutes(k)?'Podcast hören · '+soundMinutes(k)+' Min. zusätzlich zur Erarbeitung, im Block enthalten. ':'')+(s===O?'Offizielle Fragen und Antworten mündlich üben. Folien nur bei Bedarf nachschlagen.':'Original erarbeiten, in GoodNotes zusammenfassen und mit Notizen erklären.')
  return rounds[x.stage]+' · '+(x.gap?'Lücke gezielt klären: '+x.gap:'Erst erklären, danach Rückfragen beantworten.')
 }
 function oralPreview(){
@@ -758,10 +869,27 @@ function audioPanel(p){
  const key=id,k='media:'+uid();await io(k,f.slice(0,f.size,f.type));st.media[k]={durationMin:await soundLength(f),id:key,type:f.type,name:f.name};if(save())draw()
  },'audio/*')+btn('Mediathek',()=>go(4))))
 }
+function deeper(){
+ const info=extra.depth?.[id]
+ if(!info)return ''
+ let result=''
+ for(const x of info.books||[]){
+  if(!x.path.startsWith(sub+'/')||!x.path.endsWith('.pdf')||!Number.isInteger(x.a)||x.a<1||x.b<x.a)continue
+  const label='PDF-S. '+x.a+(x.a===x.b?'':'–'+x.b)
+  result+='<div class="item"><b>'+E(x.title)+'</b>'+small(label+' · optional · ca. '+x.min+' Min. Lesezeit')+para(x.why)+(has(x.path)?btn(label+' öffnen',()=>openFile(x.path,x.a)):has('Text/'+x.path+'.json')?btn(label+' als Text',()=>reader(x.path,x.a,x.b)):small(needPart(x.path)))+small(base(x.path))+'</div>'
+ }
+ for(const v of info.videos||[]){
+  if(!/^https:\/\/(moodle\.hwr-berlin\.de\/mod\/vimp\/view\.php\?id=\d+|studyflix\.de\/wirtschaft\/[a-z0-9-]+(\/video|\?timestamp=0)?)$/.test(v.url))continue
+  result+='<div class="item"><a target="_blank" rel="noopener noreferrer" href="'+E(v.url)+'">'+E(v.title)+' ↗</a>'+small(v.seconds?'Studyflix · '+Math.floor(v.seconds/60)+':'+String(v.seconds%60).padStart(2,'0')+' Min. · Werbung möglich':'HWR · VIMP')+para(v.why)+'</div>'
+ }
+ return result?fold('Vertiefung & Erklärvideos',small(sub===O?'Nur bei Verständnisproblemen. Maßgeblich bleiben die offiziellen Prüfungsfragen.':'Optional. Wähle gezielt eine Hilfe, wenn ein Zusammenhang unklar ist. Zeitangaben sind Schätzungen ohne Übungszeit.')+result):''
+}
+
 function oralPanel(){
  const p=profile(id),v=guide,last=p.history.at(-1),r=assessed(p),so=sub===O
- const next=last?(last.d===today()?'Runde gespeichert. Nächster Abruf am '+date(whenDue(sub,last)):last.gap?'Kläre zuerst diese Lücke · '+last.gap:'Erkläre die Leitfragen erneut · '+rounds[r]):!p.heard&&soundMinutes(id)?'Höre zuerst den Podcast ('+soundMinutes(id)+' Min.). Danach öffne das Original.':so?'Sieh dir die Folien an. Nutze anschließend die offiziellen Prüfungsfragen, soweit vorhanden.':'Öffne das Original und arbeite die angegebenen Stellen in GoodNotes durch. Erkläre sie danach mit deinen Notizen.'
- let out=box('Dein nächster Schritt',para(v.limited?'Lies den Kurstext. Die vollständigen Folien fehlen noch.':next))+audioPanel(p)+box('2 · Originalmaterial',para(so?'Arbeite mit den offiziellen Fragen und den Folien. Eigene Notizen sind optional.':'Lies die Originalquelle. Halte die wichtigsten Zusammenhänge in GoodNotes fest. Dein PDF bleibt optional.')+files()+(v.body?fold('Ergänzung · '+v.title,small('KI-Erklärung · '+sourceNames().join(' · '))+para(v.body)+(v.check?para(v.check):'')):''))
+ const next=last?(last.d===today()?'Runde gespeichert. Nächster Abruf am '+date(whenDue(sub,last)):last.gap?'Kläre zuerst diese Lücke · '+last.gap:'Erkläre die Leitfragen erneut · '+rounds[r]):!p.heard&&soundMinutes(id)?'Höre zuerst den Podcast ('+soundMinutes(id)+' Min.). '+(so?'Danach reichen Überblick und offizielle Fragen.':'Danach öffne das Original.'):so?'Nutze die offiziellen Fragen. Erkläre jede Antwort mündlich und schaue nur bei Unklarheiten nach.':'Öffne das Original und arbeite die angegebenen Stellen in GoodNotes durch. Erkläre sie danach mit deinen Notizen.'
+ let out=box('Dein nächster Schritt',para(v.limited?'Lies den Kurstext. Die vollständigen Folien fehlen noch.':v.orientation&&!last?'Verschaffe dir einen Überblick über Ablauf und Prüfung. Nutze den Podcast, falls verfügbar.':next))+audioPanel(p)+box('2 · Originalmaterial',para(so?'Verschaffe dir einen Überblick. Nutze die Folien nur zum Nachschlagen und übe die offiziellen Antworten mündlich. Keine Mitschrift nötig.':sub===P?'Erarbeite die Theorien in den Folien. Vergleiche sie in GoodNotes, prüfe die passende Vertiefung und notiere einen eigenen Anwendungsfall.':'Lies die Originalquelle. Halte die wichtigsten Zusammenhänge in GoodNotes fest. Dein PDF bleibt optional.')+files()+(v.body?fold('Ergänzung · '+v.title,small('KI-Erklärung · '+sourceNames().join(' · '))+para(v.body)+(v.check?para(v.check):'')):''))
+ out+=deeper()
  if(v.note)out+=fold('Was ist beim Lernen wichtig?',small('Hinweise aus dem Lernpaket. Eigene Mitschriften sind keine offiziellen Prüfungsvorgaben.')+para(v.note))
  if(v.orientation)return out+box('Orientierung',para(v.orientation)+(last?btn('Zu den ersten Prüfungsfragen',()=>openLesson(sub,ordered(sub).find(l=>extra.guides[sub+' / '+l].oral.length))):primary('Durchgesehen',()=>finishOral(p,{score:2,gap:'',feedback:'Orientierung',source:'Lesen'}))))
  if(sub===M&&last&&v.solution?.includes(' · Nächster Schritt'))out+=box('HTW · nach der Erklärung',para(v.solution.split(' · Nächster Schritt')[1].replace(/^[: ]+/,''))+small('Vor dem Start Frist und Versuchslimit prüfen.'))

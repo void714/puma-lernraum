@@ -13,3 +13,19 @@ select,textarea,input{background:#fbfcfe;border:1px solid var(--hair);padding:12
 @media(max-width:620px){nav{display:grid;grid-template-columns:repeat(3,1fr)}nav button{display:flex;font-size:12px;gap:5px;padding:6px 1px}nav svg{width:16px}main{padding:18px 14px 160px}.row select{flex-basis:100%}header{font-size:12px}dialog{padding:12px}}
 
 .flow-steps{display:flex;flex-wrap:wrap;gap:8px;list-style:none;padding:0;margin:0 0 15px;color:var(--muted);font-size:13px}.flow-steps li{background:#f1f4f7;border-radius:999px;padding:6px 10px}.flow-steps li.current{background:#dcefeb;color:#105552;font-weight:700}.flow-steps li.complete{background:#edf5ef;color:#37664b}
+html.reading,html.reading body{overflow:hidden;overscroll-behavior:none}
+html.reading body{position:fixed;left:0;right:0;width:100%}
+dialog.pdfMode{width:min(1200px,100vw);height:96vh;height:96dvh;max-height:100dvh;max-width:100vw;padding:10px;overflow:hidden}
+dialog.pdfMode[open]{display:flex;flex-direction:column;align-items:stretch}
+.pdfMode #inside{display:flex;flex-direction:column;min-height:0;flex:1}
+.pdfMode #close{align-self:flex-end;padding:7px 12px}
+.pdfTools b{display:block;margin:-32px 115px 12px 4px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.pdfTools>div{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px;font-size:14px}
+.pdfTools button,.pdfTools input{width:auto;min-width:36px;padding:8px;margin:0;font-size:16px}
+.pdfTools input{width:72px;margin-left:auto}
+.pdfTools a{padding:7px}
+#paper{overflow:auto;overscroll-behavior:contain;touch-action:pan-x pan-y pinch-zoom;-webkit-overflow-scrolling:touch;flex:1;background:#d9dfe5;min-height:0;overflow-anchor:none}
+#sheetList{position:relative;padding-bottom:8px}
+.pageSlot{position:relative;margin:0 0 10px;background:white;overflow:hidden;width:100%;border-radius:0;padding:0}
+.pageSlot:after{position:absolute;content:attr(data-page);bottom:3px;right:6px;font-size:11px;padding:2px 6px;border-radius:7px;background:#ffffffdc;color:#345}
+.pageSlot canvas{display:block;touch-action:pan-x pan-y pinch-zoom;width:100%;height:100%;border-radius:0;background:white;pointer-events:none}

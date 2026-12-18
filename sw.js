@@ -1,4 +1,4 @@
-const cache='puma-shell-0104',assets=['./','./style.css?v=0104','./app.js?v=0104','./app.webmanifest','./icon.png']
+const cache='puma-shell-0110',assets=['./','./style.css?v=0110','./app.js?v=0110','./app.webmanifest','./icon.png','./pdf056.js','./pdfworker056.js']
 self.addEventListener('install',e=>e.waitUntil(caches.open(cache).then(c=>c.addAll(assets)).then(()=>self.skipWaiting())))
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()))
 self.addEventListener('fetch',e=>{
