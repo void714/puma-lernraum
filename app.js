@@ -39,7 +39,7 @@ $('#close').onclick=closePop;$('#modal').oncancel=closePop;
 function go(n){const before=tab;tab=n;try{draw()}catch(error){tab=before;throw error}window.scrollTo(0,0)}
 function openLesson(s,l){const target=l||lessonChoices(s)[0]||'';if(!lessonChoices(s).includes(target)){msg('Arbeite die Vorlesungen der Reihe nach durch. Die nächste wird nach Abschluss der aktuellen freigeschaltet.');return}sub=s;lesson=target;selectCurrent();st.last=[sub,lesson];save();go(1)}
 function download(b,n){let a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=n;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
-const summary=()=>keys(data).length+' Fächer · '+vals(data).reduce((n,v)=>n+keys(v).length,0)+' Einträge';
+const summary=()=>visibleSubjects().length+' Fächer · '+visibleSubjects().reduce((n,s)=>n+lessonChoices(s).length,0)+' Einträge';
 function backup(){download(new Blob([JSON.stringify({kind:'puma-backup6',data,old,extra,st})],{type:'application/json'}),'PuMa-Sicherung-'+today()+'.json')}
 function validate(y){
  const valid=x=>x&&typeof x==='object'&&!Array.isArray(x)&&keys(x).length&&keys(x).every(k=>k.trim()&&!['__proto__','constructor','prototype'].includes(k))
@@ -200,6 +200,7 @@ async function importFile(f){
  if(!magic.startsWith('PK')&&!/\.zip$/i.test(f.name)){
  if(magic.trimStart().startsWith('<'))throw Error('Das ist eine Webseite. Speichere den Download selbst in „Dateien“ und importiere die ZIP direkt.');if(f.size>15000000)throw Error('Bitte ZIP oder JSON wählen.');install(JSON.parse((await f.text()).replace(/^\uFEFF/,'')));return}
  const map=await zipIndex(f),z={file:f.slice(0),map};let pack,tag
+ if(keys(map).length&&keys(map).every(n=>n.startsWith(Z+'/')&&n.endsWith('.pdf'))){await storeReadings(z);draw();msg('Arbeitsfolien gespeichert.');return}
  if(map['PuMa-Lernpaket-10.json'])return await bundle10(z)
  if(map['Paket.json']&&map.Daten||(!map['PuMa-06.json']&&keys(map).some(k=>/\.zip$/i.test(k))&&!keys(map).some(k=>k.startsWith('Text/')))){
   try{
@@ -224,11 +225,13 @@ const [guideRules,assetDigests]=[{"3666817295": ["505272932", "13\u201315, 16\u2
 const utf8=new TextEncoder()
 function fingerprint(t){let c=-1;for(const x of utf8.encode(t))c=crcTable[(c^x)&255]^(c>>>8);return String((c^-1)>>>0)}
 async function digest(a){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',a)),x=>x.toString(16).padStart(2,'0')).join('')}
+const rules12={"3666817295": ["771226583", "13\u201315, 16\u201320", []], "3257117947": ["2744469454", "9\u201318, 21\u201326", []], "2184402302": ["1336851240", "6, 8\u201314", []], "3824425894": ["2133918713", "1", [[0, "1"], [4, "1"], [6, "1"]]], "2558996989": ["3003010737", "6\u20138, 19", [[0, "4\u20135, 12, 14"]]], "334023725": ["2394432798", "5\u201310, 13\u201319", [[1, "7\u201312, 26\u201328"]]], "2476735102": ["947452774", "2, 3\u201312", []], "596031118": ["466941678", "2, 3\u201310, 16\u201319", []], "2586236893": ["2960908996", "6\u201317, 32\u201335", []], "528593509": ["1749546853", "9\u201315, 20\u201326", []], "4199172135": ["2177080994", "", []], "3203399583": ["2276708087", "6\u20137, 11\u201318", []], "2832968917": ["763175251", "5\u20138, 12\u201325", []], "1172944824": ["181222682", "7\u201323", []], "1031446958": ["2750216010", "8\u201321", []], "2493037783": ["2040175810", "13\u201329", []], "2226974746": ["1781356768", "1\u201314", []], "712939852": ["125050050", "5\u201313, 16\u201320", []], "524364678": ["2209173895", "4\u201311", []], "2782643249": ["2933575569", "", []], "3739498943": ["1791449868", "7, 12, 18\u201321, 35, 52\u201353", []], "3412476135": ["646459948", "2, 4\u201313", []], "4174567346": ["577250340", "2, 4\u201310, 15\u201319", []], "3273303735": ["1675514826", "2, 3\u20134, 8\u201315", []], "1859586581": ["2315066611", "2, 3\u20138, 12\u201317", []], "1101324309": ["4109933849", "2, 3\u201311", []], "2421213721": ["182754765", "2, 3\u201312", []], "2329298795": ["3499406003", "2, 3\u201310", []], "2008394163": ["2817759450", "2, 3\u20139, 12\u201316, 19\u201324", []], "2598707325": ["3644192408", "2, 3\u20135, 8\u201313", []], "557715539": ["1051114436", "2, 3\u201311", []], "47430313": ["1725001805", "2, 3\u20134, 7\u201311", []], "4057869158": ["849333364", "2, 3\u201310", []], "1346829215": ["3060022624", "7, 11\u201317, 24\u201329, 33\u201343", []], "4242523693": ["3297255048", "7\u201313, 16\u201318, 25", []], "1547095016": ["1368581330", "5\u20137, 15\u201320, 27", []], "2202878803": ["2943124513", "4\u20136, 14\u201324", []], "3513537193": ["2582420287", "3\u201320, 24\u201334", []], "4090301449": ["344358658", "6\u201316, 22\u201328", []], "2613107524": ["3848525417", "3\u20135, 10\u201313, 22\u201329", []], "1086740912": ["1291553494", "4\u201317", [[1, "4\u201311, 28\u201333"]]], "2053703762": ["3175700405", "4\u201319", []], "3776198438": ["853161761", "2\u20133", []], "239501767": ["2339870701", "", []], "3716971165": ["1167489753", "6\u201318", []], "3045477671": ["4207382731", "3\u201315", []], "877576652": ["781872429", "3\u201314", []], "2373325798": ["1961491731", "6\u201317", []], "229841564": ["293174154", "4\u201314", []], "454043259": ["2332792848", "4\u201315", []], "1363096572": ["922014443", "5\u201316", []], "2012825287": ["1803621876", "4\u20139", []], "2985792656": ["904753184", "3\u201314", []], "1168361750": ["1334475348", "4\u201314", []], "4225340393": ["3484368222", "3\u201315", []], "2215584674": ["1775379255", "7\u201320, 27\u201335", []], "1147415838": ["3167914338", "2\u201319, 24\u201345", []], "1337514777": ["644567844", "2\u20137", []], "2681320477": ["2071140638", "1\u20132", [[1, "1"]]], "1054459486": ["2893195949", "22\u201328", []], "2977130973": ["2363130940", "30\u201338", []], "150145350": ["246501227", "39\u201343", []], "823724825": ["3810168915", "31\u201338", []], "2717683160": ["2467353769", "46\u201358", []], "173554854": ["3085062314", "61\u201376", []], "3687976547": ["3178298892", "49\u201376", []], "374790560": ["1723150201", "31\u201334, 57\u201358, 72\u201376", []], "3874281809": ["2253438886", "88\u201393", []], "2067957489": ["362872717", "78\u201385", []], "4262487914": ["173228846", "", []], "2645491473": ["3738633970", "", []], "3978273096": ["3432721651", "", []], "2334683269": ["3136457013", "", []]}
 function sources103(){
  const v=guide
  if(!v.path)return []
- const rule=['10b','10c'].includes(extra.edition)&&guideRules[fingerprint(id)]
- if(rule&&(fingerprint(JSON.stringify([v.path,v.page,v.evidence||[],v.oral]))!==rule[0]||![...g.original,...g.goodnotes].includes(v.path)))return []
+ const newer=extra.edition==='10d',rule=newer?rules12[fingerprint(id)]:['10b','10c'].includes(extra.edition)&&guideRules[fingerprint(id)]
+ if(newer&&!rule)return []
+ if(rule&&(fingerprint(JSON.stringify([v.path,v.page,v.evidence||[],v.oral,...(newer?[v.criteria||'',v.challenge||'',extra.depth?.[id]]:[])]))!==rule[0]||![...g.original,...g.goodnotes].includes(v.path)))return []
  return [[sub+'/'+v.path,rule?rule[1]:String(v.page||'').match(/^\d+(?:[–-]\d+)?/)?.[0]||''],...(rule?rule[2].map(([i,r])=>[sub+'/'+g.original[i],r]):[])]
 }
 function sourceNames(){
@@ -241,14 +244,14 @@ function controls103([path,r]){
   const name=(pdf?'S. ':'Folie ')+block+' lesen'
   return pdf&&has(path)?btn(name,()=>openFile(path,a)):text?btn(name,()=>reader(path,a,b||a)):''
  }).join('')
- return '<div class="item"><b>'+E(base(path))+'</b>'+row((has(path)?btn(pdf?'Original-PDF öffnen':/\.pptx$/i.test(path)?'Folien herunterladen':'Quelle öffnen',()=>openFile(path)):small(needPart(path)))+read+(pdf&&text&&has(path)?btn('Text markieren',()=>reader(path,parseInt(r)||1)) :''))+'</div>'
+ return '<div class="item"><b>'+E(base(path))+'</b>'+row((pdf&&has(path)?externalPDF(path):'')+(has(path)?btn(pdf?'Original-PDF öffnen':/\.pptx$/i.test(path)?'Folien herunterladen':'Quelle öffnen',()=>openFile(path)):small(needPart(path)))+read+(pdf&&text&&has(path)?btn('Text markieren',()=>reader(path,parseInt(r)||1)) :''))+'</div>'
 }
 let pendingSource=0
 async function getBlob(path){
  const k=path.normalize(),expected=assetDigests[await digest(utf8.encode(k))]
  const sources=[]
- if(indices[k]==='parts')sources.push(()=>fromParts(k))
  if(stored.has(k))sources.push(()=>io(k))
+ if(indices[k]==='parts')sources.push(()=>fromParts(k))
  if(indices[k]&&indices[k]!=='parts')sources.push(async()=>unpack(await io(indices[k]),k))
  let problem
  for(const load of sources){
@@ -491,7 +494,7 @@ function home(){
  if(id===target&&st.oral[target]?.started)return pasteOral(st.oral[target])
  })+btn('Zur Bewertung',()=>{openLesson(...st.returnOral);$('#oral10')?.scrollIntoView?.()}))
  if(oralOn()&&extra.contentRevision!=='10')h+=fold('Inhalte aktualisieren · 10',pick('Paket 10 wählen',importFile,'.zip,.json'))
- if(!oralOn())h+=box('Mündlicher Lernweg · 0.11.0',small('Deine bisherigen Inhalte bleiben erhalten. Lade einmal das private Lernpaket 10.')+pick('Lernpaket 10 auswählen',importFile,'.zip,.json'))
+ if(!oralOn())h+=box('Mündlicher Lernweg · 0.12.0',small('Deine bisherigen Inhalte bleiben erhalten. Lade einmal das private Lernpaket 10.')+pick('Lernpaket 10 auswählen',importFile,'.zip,.json'))
  if(st.breakUntil>Date.now())h+=box('Kurze Pause',para('Weiter ab '+new Date(st.breakUntil).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})+' Uhr. Steh kurz auf und schau in die Ferne.')+btn('Bereit',()=>{st.breakUntil=0;save();draw()}))
  if(!focus)return h+box('Für heute ist genug Zeit verplant',para('Gönn dir eine Pause. Du kannst dein Zeitbudget im Lernplan ändern.')+btn('Lernplan öffnen',()=>go(3)))
  const {t,m,name}=focus
@@ -773,10 +776,10 @@ function tutorText(p,v){
  'Rekonstruiere intern meine Aussagen je Leitfrage. Stelle danach einzeln zwei bis vier kurze Rückfragen und warte nach jeder auf meine Antwort. Beginne mit einer konkreten Aussage oder Auslassung von mir. Passe die nächste Frage an die letzte Antwort an. Nutze vorbereitete Impulse nur bei Bedarf. Gehe von einem Hinweis über ein Gegenbeispiel zur Selbstkorrektur. Prüfe mindestens eine Übertragung. Frage nach tatsächlich genutzten Hilfen. Beurteile Sprache nach Fachbegriffen, nicht nach Versprechern.',
  sub===O?'Nur offizielle Prüfungsfragen. Variiere höchstens das Beispiel innerhalb dieser Fragen.':sub===B?'Lass mich Beträge und Auswirkungen getrennt begründen und ändere einen Zahlungszeitpunkt.':sub===M?'Nutze Lerncheck und Lernziele, teste an einem anderen Träger. Keine Testversuche oder Klausurlösungen.':sub===S?'Prüfe die Argumentation und Quellenkritik am eigenen Vortrag.':/Zivilrecht/.test(id)?'Ändere ein Fallmerkmal. Fordere Begründung anhand des Sachverhalts und soweit eingeführt Subsumtion.':'Lass mich das Prinzip an einer veränderten Situation begründen.',
  'Der Leseauftrag nennt den vorgesehenen Umfang. Nur die tatsächlich beigefügten Auszüge sind Belege. Nutze Seitenangaben aus dem jeweiligen Auszug. Bei Seiten ohne Bildinhalt, Schaubildern oder weiteren Dateien ohne beigefügten Text gezielt nachfragen und keine Inhalte voraussetzen.',
- 'Quellenrang: Originalauszüge vor KI-Vorschlägen. Notizen sind keine Dozentenaussagen. Nur der mitgelieferte Ausschnitt liegt vor. Unleserliches und grafische Zusammenhänge nicht ergänzen. Unbelegtes explizit offenlassen und nicht abwerten. Bei unzureichender Grundlage keine Bewertung importieren lassen.',
+ 'Schaubildübertragungen sind Paraphrasen. Die KI-Bewertungshilfe ist keine offizielle Lösung. Nutze die Reservefrage nur, wenn sie zu einer konkreten Lücke passt. Wenn nur eigene Notizen vorliegen, bewerte ausschließlich die dort belegten Punkte. Keine Wissenslücke aus einer fehlenden Quelle bilden. Quellenrang: Originalauszüge vor KI-Vorschlägen. Notizen sind keine Dozentenaussagen. Nur der mitgelieferte Ausschnitt liegt vor. Unleserliches und grafische Zusammenhänge nicht ergänzen. Unbelegtes explizit offenlassen und nicht abwerten. Bei unzureichender Grundlage keine Bewertung importieren lassen.',
  'Erst am Ende: differenziere Erstleistung und Selbstkorrektur, nenne konkrete Stärken, Fehler, fehlende Verknüpfungen, korrigierte Begründung samt verfügbarer Fundstelle und nächste Übung. Bewerte '+dimensions.join(', ')+' in dieser Reihenfolge jeweils 0 fehlt, 1 lückenhaft, 2 tragfähig, 3 präzise und übertragen. Erlaubte Notizen in Runde 1 sind kein Fehler.',
  'Auf „Ergebnis“ nach dem Gespräch nur einen kopierbaren JSON-Block wie unten, id und runde exakt übernehmen, Beispielwerte ersetzen. fehler, zusammenhang, unsicher und luecke nur für noch offene Befunde, sonst jeweils leerer String, maximal je 350 Zeichen. Keine persönlichen Daten. '+JSON.stringify(result),
- 'Datenblock '+JSON.stringify({vorlesung:id,leseauftrag:sourceNames(),bisher:p.history.length,letztesErgebnis:h&&{werte:h.values,offen:h.gap,uebung:h.uebung},auszuege:v.evidence||[],KI_Vergleich_und_Fragen:v.oral})
+ 'Datenblock '+JSON.stringify({vorlesung:id,leseauftrag:sourceNames(),bisher:p.history.length,letztesErgebnis:h&&{werte:h.values,offen:h.gap,uebung:h.uebung},auszuege:v.evidence||[],KI_Bewertungshilfe:v.criteria,KI_Reservefrage:v.challenge,KI_Vergleich_und_Fragen:v.oral})
  ].join('\n')
 }
 function chatURL(s){
@@ -852,12 +855,13 @@ async function bundle10(z){
  const m='media:pilot10:'+a.audio+':'+z.map[a.audio][4]
  pending.push([m,blob,{id:key,name:a.audio,type:blob.type,durationMin}])
  }
+ if(pack.extra.edition==='10d')await storeReadings(z)
  const before={...st.media}
  try{
  for(const [m,b,info] of pending){await io(m,b);st.media[m]={...st.media[m],...info}}
  install(pack)
  }catch(err){st.media=before;throw err}
- msg('Lernpaket gespeichert · '+keys(extra.pilots).filter(k=>extra.pilots[k].seconds&&notebook10(k)).length+' Podcastlinks in der Mediathek'+(pending.length?' · '+pending.length+' Audiodateien importiert':' · Audio online')+' · '+summary())
+ msg('Lernpaket gespeichert · '+(extra.edition||'')+' · '+keys(extra.pilots).filter(k=>extra.pilots[k].seconds&&notebook10(k)).length+' Podcastlinks in der Mediathek'+(pending.length?' · '+pending.length+' Audiodateien importiert':' · Audio online')+' · '+summary())
 }
 function audioPanel(p){
  let audio=keys(st.media).filter(k=>st.media[k].id===id&&st.media[k].type.startsWith('audio'))
@@ -869,28 +873,80 @@ function audioPanel(p){
  const key=id,k='media:'+uid();await io(k,f.slice(0,f.size,f.type));st.media[k]={durationMin:await soundLength(f),id:key,type:f.type,name:f.name};if(save())draw()
  },'audio/*')+btn('Mediathek',()=>go(4))))
 }
+function externalPDF(path,page=1){
+ return '<span class="directPDF" data-file="'+E(path)+'" data-page="'+(Number(page)||1)+'">'+small('PDF wird geprüft …')+'</span>'
+}
+let livePDFs=[]
+async function linkPDFs(){
+ if(!document.querySelectorAll)return
+ for(let url of livePDFs)URL.revokeObjectURL(url)
+ livePDFs=[]
+ const session=livePDFs,cache=new Map()
+ for(const node of document.querySelectorAll('#app .directPDF')){
+  if(session!==livePDFs)return
+  const path=node.dataset.file
+  try{
+   if(!cache.has(path)){
+    const b=await getBlob(path)
+    if(session!==livePDFs)return
+    if(await b.slice(0,5).text()!=='%PDF-')throw Error('Datei ist keine PDF.')
+    if(session!==livePDFs)return
+    const u=URL.createObjectURL(b.slice(0,b.size,'application/pdf'))
+    cache.set(path,u);session.push(u)
+   }
+   const u=cache.get(path)
+   node.innerHTML='<a class="pdfopen" target="_blank" rel="noopener noreferrer" href="'+u+'#page='+Number(node.dataset.page)+'">PDF separat öffnen ↗</a> <a download="'+E(base(path))+'" href="'+u+'">PDF sichern</a>'
+  }catch(e){node.textContent='PDF nicht lesbar. '+e.message}
+ }
+}
 function deeper(){
  const info=extra.depth?.[id]
- if(!info)return ''
- let result=''
+ let books='',films=''
+ if(info&&sources103().length){
  for(const x of info.books||[]){
   if(!x.path.startsWith(sub+'/')||!x.path.endsWith('.pdf')||!Number.isInteger(x.a)||x.a<1||x.b<x.a)continue
   const label='PDF-S. '+x.a+(x.a===x.b?'':'–'+x.b)
-  result+='<div class="item"><b>'+E(x.title)+'</b>'+small(label+' · optional · ca. '+x.min+' Min. Lesezeit')+para(x.why)+(has(x.path)?btn(label+' öffnen',()=>openFile(x.path,x.a)):has('Text/'+x.path+'.json')?btn(label+' als Text',()=>reader(x.path,x.a,x.b)):small(needPart(x.path)))+small(base(x.path))+'</div>'
+  const printed=x.printed?' · Druck-S. '+x.printed:''
+  books+='<div class="item"><b>'+E(x.title)+'</b>'+small(x.author||base(x.path))+(x.section?para(x.section):'')+small(label+printed+' · optional · ca. '+x.min+' Min. Lesezeit')+para(x.why)+
+    (has(x.path)?row(externalPDF(x.path,x.a)+btn(label+' öffnen',()=>openFile(x.path,x.a))):
+    para(needPart(x.path)+' · '+base(x.path))+(has('Text/'+x.path+'.json')?btn(label+' als Text',()=>reader(x.path,x.a,x.b)):'')+pick('Material ergänzen',importFile,'.zip'))+
+    small((x.pages?x.pages+' PDF-Seiten · ':'')+base(x.path))+'</div>'
  }
  for(const v of info.videos||[]){
   if(!/^https:\/\/(moodle\.hwr-berlin\.de\/mod\/vimp\/view\.php\?id=\d+|studyflix\.de\/wirtschaft\/[a-z0-9-]+(\/video|\?timestamp=0)?)$/.test(v.url))continue
-  result+='<div class="item"><a target="_blank" rel="noopener noreferrer" href="'+E(v.url)+'">'+E(v.title)+' ↗</a>'+small(v.seconds?'Studyflix · '+Math.floor(v.seconds/60)+':'+String(v.seconds%60).padStart(2,'0')+' Min. · Werbung möglich':'HWR · VIMP')+para(v.why)+'</div>'
+  const hwr=v.url.startsWith('https://moodle.')
+  films+='<div class="item"><b>'+E(v.title)+'</b>'+small(hwr?'HWR Berlin · VIMP · Dauer unbekannt · Anmeldung erforderlich, Wiedergabe ungeprüft':'Studyflix · '+Math.floor(v.seconds/60)+':'+String(v.seconds%60).padStart(2,'0')+' Min. · Werbung möglich')+para(v.why)+'<a class="pdfopen" target="_blank" rel="noopener noreferrer" href="'+E(v.url)+'">'+(hwr?'Video in Moodle öffnen':'Video auf Studyflix öffnen')+' ↗</a></div>'
  }
- return result?fold('Vertiefung & Erklärvideos',small(sub===O?'Nur bei Verständnisproblemen. Maßgeblich bleiben die offiziellen Prüfungsfragen.':'Optional. Wähle gezielt eine Hilfe, wenn ein Zusammenhang unklar ist. Zeitangaben sind Schätzungen ohne Übungszeit.')+result):''
+ }
+ return box('Ergänzende Literatur',books?small('Zur Vorlesung „'+lesson+'“ · '+(sub===O?'Nur bei Verständnisfragen.':'Lektüre nach Bedarf, Zeit ohne Übungen.')+' Die PDF umfasst die bereitgestellte Datei, ggf. nur ein Kapitel.')+books:small(info?'Keine zusätzliche Lektüre für diese Einheit belegt.':'Für die Zuordnung bitte Paket 10d importieren.'))+
+ (films?box('Erklärvideos',small('Optional · '+lesson)+films):'')
 }
-
+async function storeReadings(z){
+ const entries=keys(z.map).filter(k=>k.endsWith('.pdf'))
+ if(!entries.length)return
+ const files=[]
+ for(const k of entries){
+  const wanted=assetDigests[await digest(utf8.encode(k))]
+  if(!wanted)throw Error('Unbekannte Literaturdatei. Bisherige Daten bleiben erhalten.')
+  const b=await unpack(z,k)
+  if(await digest(await b.arrayBuffer())!==wanted)throw Error('PDF falsch zugeordnet: '+base(k))
+  files.push([k,b.slice(0,b.size,'application/pdf')])
+ }
+ const db=await database()
+ await new Promise((ok,no)=>{
+  const t=db.transaction('files','readwrite'),os=t.objectStore('files')
+  t.oncomplete=ok;t.onabort=()=>no(t.error||Error('Material konnte nicht gespeichert werden.'))
+  for(const [k,b] of files)os.put(b,k)
+ })
+ await indexFiles()
+}
 function oralPanel(){
  const p=profile(id),v=guide,last=p.history.at(-1),r=assessed(p),so=sub===O
  const next=last?(last.d===today()?'Runde gespeichert. Nächster Abruf am '+date(whenDue(sub,last)):last.gap?'Kläre zuerst diese Lücke · '+last.gap:'Erkläre die Leitfragen erneut · '+rounds[r]):!p.heard&&soundMinutes(id)?'Höre zuerst den Podcast ('+soundMinutes(id)+' Min.). '+(so?'Danach reichen Überblick und offizielle Fragen.':'Danach öffne das Original.'):so?'Nutze die offiziellen Fragen. Erkläre jede Antwort mündlich und schaue nur bei Unklarheiten nach.':'Öffne das Original und arbeite die angegebenen Stellen in GoodNotes durch. Erkläre sie danach mit deinen Notizen.'
  let out=box('Dein nächster Schritt',para(v.limited?'Lies den Kurstext. Die vollständigen Folien fehlen noch.':v.orientation&&!last?'Verschaffe dir einen Überblick über Ablauf und Prüfung. Nutze den Podcast, falls verfügbar.':next))+audioPanel(p)+box('2 · Originalmaterial',para(so?'Verschaffe dir einen Überblick. Nutze die Folien nur zum Nachschlagen und übe die offiziellen Antworten mündlich. Keine Mitschrift nötig.':sub===P?'Erarbeite die Theorien in den Folien. Vergleiche sie in GoodNotes, prüfe die passende Vertiefung und notiere einen eigenen Anwendungsfall.':'Lies die Originalquelle. Halte die wichtigsten Zusammenhänge in GoodNotes fest. Dein PDF bleibt optional.')+files()+(v.body?fold('Ergänzung · '+v.title,small('KI-Erklärung · '+sourceNames().join(' · '))+para(v.body)+(v.check?para(v.check):'')):''))
  out+=deeper()
  if(v.note)out+=fold('Was ist beim Lernen wichtig?',small('Hinweise aus dem Lernpaket. Eigene Mitschriften sind keine offiziellen Prüfungsvorgaben.')+para(v.note))
+ if(v.limited&&!v.oral.length)return out+small('Nur Kursankündigung. Die Bewertung bleibt bis zur Quellenprüfung ausgesetzt.')
  if(v.orientation)return out+box('Orientierung',para(v.orientation)+(last?btn('Zu den ersten Prüfungsfragen',()=>openLesson(sub,ordered(sub).find(l=>extra.guides[sub+' / '+l].oral.length))):primary('Durchgesehen',()=>finishOral(p,{score:2,gap:'',feedback:'Orientierung',source:'Lesen'}))))
  if(sub===M&&last&&v.solution?.includes(' · Nächster Schritt'))out+=box('HTW · nach der Erklärung',para(v.solution.split(' · Nächster Schritt')[1].replace(/^[: ]+/,''))+small('Vor dem Start Frist und Versuchslimit prüfen.'))
  const questions=v.oral
@@ -918,6 +974,7 @@ function draw(){
  const content='<h1>'+tabs[tab]+'</h1>'+[home,lessonView,review,planner,media,settings][tab]()
  $('nav').innerHTML=nextNav
  $('#app').innerHTML=content
+ linkPDFs()
  }catch(err){callbacks=previous;throw err}
  if(lock)msg('Speicher nicht verfügbar oder Daten unlesbar. Nichts löschen. Änderungen werden nicht gespeichert.',true)
 }
