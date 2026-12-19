@@ -71,6 +71,8 @@ function install(p){
  deck=[];shown=false;go(0);msg('Gespeichert · '+summary())
 }
 
+const temporary=new Map()
+const temporaryNote='PDFs für diesen Tab geöffnet. Nach dem Neuladen bei Bedarf dieselbe ZIP wieder auswählen.'
 let db,indices={},stored=new Set(),busy=false;
 function database(){return db??=new Promise((yes,no)=>{let r=indexedDB.open('puma06files',1);r.onupgradeneeded=()=>r.result.createObjectStore('files');r.onsuccess=()=>yes(r.result);r.onerror=()=>no(r.error)})}
 async function io(k,v){let d=await database();return new Promise((ok,no)=>{let t=d.transaction('files',v?'readwrite':'readonly'),s=t.objectStore('files'),r=v?s.put(v,k):k?s.get(k):s.getAllKeys();t.oncomplete=()=>ok(r.result);t.onabort=()=>no(t.error)})}
@@ -200,7 +202,7 @@ async function importFile(f){
  if(!magic.startsWith('PK')&&!/\.zip$/i.test(f.name)){
  if(magic.trimStart().startsWith('<'))throw Error('Das ist eine Webseite. Speichere den Download selbst in „Dateien“ und importiere die ZIP direkt.');if(f.size>15000000)throw Error('Bitte ZIP oder JSON wählen.');install(JSON.parse((await f.text()).replace(/^\uFEFF/,'')));return}
  const map=await zipIndex(f),z={file:f.slice(0),map};let pack,tag
- if(keys(map).length&&keys(map).every(n=>n.startsWith(Z+'/')&&n.endsWith('.pdf'))){await storeReadings(z);draw();msg('Arbeitsfolien gespeichert.');return}
+ if(keys(map).length&&keys(map).every(n=>n.startsWith(Z+'/')&&n.endsWith('.pdf'))){await storeReadings(z);draw();msg(temporary.size?temporaryNote:'Arbeitsfolien gespeichert.');return}
  if(map['PuMa-Lernpaket-10.json'])return await bundle10(z)
  if(map['Paket.json']&&map.Daten||(!map['PuMa-06.json']&&keys(map).some(k=>/\.zip$/i.test(k))&&!keys(map).some(k=>k.startsWith('Text/')))){
   try{
@@ -250,6 +252,7 @@ let pendingSource=0
 async function getBlob(path){
  const k=path.normalize(),expected=assetDigests[await digest(utf8.encode(k))]
  const sources=[]
+ if(temporary.has(k))sources.push(()=>temporary.get(k))
  if(stored.has(k))sources.push(()=>io(k))
  if(indices[k]==='parts')sources.push(()=>fromParts(k))
  if(indices[k]&&indices[k]!=='parts')sources.push(async()=>unpack(await io(indices[k]),k))
@@ -263,7 +266,7 @@ async function getBlob(path){
  }
  throw problem||Error('Datei fehlt auf diesem Gerät. '+needPart(k))
 }
-const has=k=>stored.has(k.normalize())||!!indices[k.normalize()]
+const has=k=>temporary.has(k.normalize())||stored.has(k.normalize())||!!indices[k.normalize()]
 let endPdf=null
 async function viewPDF(path,blob,start){
  const dlg=$('#modal'),sy=window.scrollY
@@ -494,7 +497,7 @@ function home(){
  if(id===target&&st.oral[target]?.started)return pasteOral(st.oral[target])
  })+btn('Zur Bewertung',()=>{openLesson(...st.returnOral);$('#oral10')?.scrollIntoView?.()}))
  if(oralOn()&&extra.contentRevision!=='10')h+=fold('Inhalte aktualisieren · 10',pick('Paket 10 wählen',importFile,'.zip,.json'))
- if(!oralOn())h+=box('Mündlicher Lernweg · 0.12.0',small('Deine bisherigen Inhalte bleiben erhalten. Lade einmal das private Lernpaket 10.')+pick('Lernpaket 10 auswählen',importFile,'.zip,.json'))
+ if(!oralOn())h+=box('Mündlicher Lernweg · 0.12.1',small('Deine bisherigen Inhalte bleiben erhalten. Lade einmal das private Lernpaket 10.')+pick('Lernpaket 10 auswählen',importFile,'.zip,.json'))
  if(st.breakUntil>Date.now())h+=box('Kurze Pause',para('Weiter ab '+new Date(st.breakUntil).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})+' Uhr. Steh kurz auf und schau in die Ferne.')+btn('Bereit',()=>{st.breakUntil=0;save();draw()}))
  if(!focus)return h+box('Für heute ist genug Zeit verplant',para('Gönn dir eine Pause. Du kannst dein Zeitbudget im Lernplan ändern.')+btn('Lernplan öffnen',()=>go(3)))
  const {t,m,name}=focus
@@ -861,7 +864,7 @@ async function bundle10(z){
  for(const [m,b,info] of pending){await io(m,b);st.media[m]={...st.media[m],...info}}
  install(pack)
  }catch(err){st.media=before;throw err}
- msg('Lernpaket gespeichert · '+(extra.edition||'')+' · '+keys(extra.pilots).filter(k=>extra.pilots[k].seconds&&notebook10(k)).length+' Podcastlinks in der Mediathek'+(pending.length?' · '+pending.length+' Audiodateien importiert':' · Audio online')+' · '+summary())
+ msg('Lernpaket gespeichert · '+(temporary.size?temporaryNote+' ':'')+(extra.edition||'')+' · '+keys(extra.pilots).filter(k=>extra.pilots[k].seconds&&notebook10(k)).length+' Podcastlinks in der Mediathek'+(pending.length?' · '+pending.length+' Audiodateien importiert':' · Audio online')+' · '+summary())
 }
 function audioPanel(p){
  let audio=keys(st.media).filter(k=>st.media[k].id===id&&st.media[k].type.startsWith('audio'))
@@ -895,7 +898,7 @@ async function linkPDFs(){
     cache.set(path,u);session.push(u)
    }
    const u=cache.get(path)
-   node.innerHTML='<a class="pdfopen" target="_blank" rel="noopener noreferrer" href="'+u+'#page='+Number(node.dataset.page)+'">PDF separat öffnen ↗</a> <a download="'+E(base(path))+'" href="'+u+'">PDF sichern</a>'
+   node.innerHTML=(temporary.has(path)?small('Nur in diesem Tab · bei Bedarf in Dateien sichern'):'')+'<a class="pdfopen" target="_blank" rel="noopener noreferrer" href="'+u+'#page='+Number(node.dataset.page)+'">PDF separat öffnen ↗</a> <a download="'+E(base(path))+'" href="'+u+'">PDF sichern</a>'
   }catch(e){node.textContent='PDF nicht lesbar. '+e.message}
  }
 }
@@ -924,21 +927,35 @@ function deeper(){
 async function storeReadings(z){
  const entries=keys(z.map).filter(k=>k.endsWith('.pdf'))
  if(!entries.length)return
+ if(entries.length>55||entries.reduce((n,k)=>n+z.map[k][2],0)>110000000)throw Error('Zu viele PDF-Daten in einer Datei.')
  const files=[]
  for(const k of entries){
   const wanted=assetDigests[await digest(utf8.encode(k))]
   if(!wanted)throw Error('Unbekannte Literaturdatei. Bisherige Daten bleiben erhalten.')
   const b=await unpack(z,k)
   if(await digest(await b.arrayBuffer())!==wanted)throw Error('PDF falsch zugeordnet: '+base(k))
-  files.push([k,b.slice(0,b.size,'application/pdf')])
+  if(!stored.has(k))files.push([k,b.slice(0,b.size,'application/pdf')])
  }
- const db=await database()
- await new Promise((ok,no)=>{
-  const t=db.transaction('files','readwrite'),os=t.objectStore('files')
-  t.oncomplete=ok;t.onabort=()=>no(t.error||Error('Material konnte nicht gespeichert werden.'))
-  for(const [k,b] of files)os.put(b,k)
- })
- await indexFiles()
+ if(!files.length)return
+ async function writeBatch(batch){
+  const db=await database()
+  await new Promise((ok,no)=>{
+   const t=db.transaction('files','readwrite'),os=t.objectStore('files')
+   t.oncomplete=ok;t.onabort=()=>no(t.error||Error('Material konnte nicht gespeichert werden.'))
+   for(const [k,b] of batch)os.put(b,k)
+  })
+  for(const [k] of batch){stored.add(k);temporary.delete(k)}
+ }
+ try{await writeBatch(files)}
+ catch(e){
+  for(const [k,b] of files)temporary.set(k,b)
+  // Prefer existing verified material parts when storage is constrained.
+  const missing=files.filter(([k])=>!indices[k])
+  for(const [k,b] of files)if(indices[k])temporary.delete(k)
+  if(missing.length&&missing.length<files.length){
+   try{await writeBatch(missing)}catch{ /* Keep the verified session copy. */ }
+  }
+ }
 }
 function oralPanel(){
  const p=profile(id),v=guide,last=p.history.at(-1),r=assessed(p),so=sub===O
