@@ -1,0 +1,56 @@
+# Private Lernpakete ab PuMa 0.13.0
+
+Die App bleibt statisch und lokal. Python und Playwright werden nur für die technische Prüfung benötigt. Originale, Antworten, Backups, Prüfausgaben und private Testprofile außerhalb des Git-Verzeichnisses aufbewahren. Die lokale Prüfung ersetzt keine fachliche Abnahme durch Work.
+
+## Lieferumfang von Work
+
+- ZIP mit `PuMa-Lernpaket-10.json` im Stamm oder bisheriges JSON. UTF-8, ZIP Store oder Deflate, eindeutige relative Pfade, keine Verschlüsselung. Originale dürfen separat in den bisherigen Start-, Fach- und Teilarchiven kommen. Mehrere gleichzeitig ausgewählte Dateien bilden einen Import. Teilarchive bleiben einzeln nachladbar.
+- Bestehendes Objekt mit `subjects[Fach][Vorlesung]` und den Stringlisten `original`, `goodnotes`, `questions`, gegebenenfalls `sources`. Namen und Reihenfolge bestehender Fragen erhalten. Die Identität einer Vorlesung ist der exakte Schlüssel `Fach / Vorlesung`. Änderungen an Schlüsseln erfordern eine separate Migration.
+- `extra.contentRevision` bleibt der String `"10"`, `extra.oralVersion` die Zahl 9. `cards`, `guides`, `pilots` und vorhandene `depth` weiterführen. Den vollständigen Guide-Bestand liefern. Für neue Bestände eine neue `edition` vergeben. Die Bestandsprüfungen für 10e erwarten 73 Zuordnungen, 182 mündliche Fragen und bei ZIP 38 PDF-Dateien. Diese Zahlen sind vor dem Release mit den echten Daten zu bestätigen.
+- `extra.guides[Schlüssel].oral` enthält je Frage mindestens nichtleere Strings für `q`, `answer`, `ref`, `probe` und `terms`. In `ref` je Frage Dateiname und Fundstelle angeben. `evidence` enthält nachvollziehbare Auszüge. Offizielle Aussagen, Mitschrift und KI-Vorschlag kenntlich machen. Work prüft jede Zuordnung, auch bei Abbildungen. Der Prüfer erkennt keine semantisch falschen Zitate. Neue fachliche Zusatzfelder fließen nicht automatisch in den Lernauftrag ein.
+
+### Einzige Ergänzung für neue Quellenfreigaben
+
+Im Guide steht zusätzlich `sourcePaths`. Schematisches Beispiel mit künstlichen Werten, keine gültige Freigabe.
+
+```json
+{
+  "path": "Beispiel.pdf",
+  "page": 2,
+  "sourcePaths": [
+    {"path":"Beispiel.pdf","pages":"2–4, 7","sha256":"0000000000000000000000000000000000000000000000000000000000000000"},
+    {"path":"Anlage.pdf","pages":"1","sha256":"1111111111111111111111111111111111111111111111111111111111111111"}
+  ]
+}
+```
+
+Der erste Eintrag entspricht `path`. Jeder Pfad ist relativ zum Fach und muss in `original` oder `goodnotes` dieser Einheit stehen. Keine gleichnamigen Quelldateien innerhalb einer Liste. Seiten oder Folien ab 1, physische PDF-Seiten verwenden. SHA-256 der unveränderten Dateibytes als 64 kleine Hexzeichen. Eine andere Reihenfolge in `original` verändert die Zuordnung nicht.
+
+Die App übernimmt keine Freigaben aus dem privaten Paket. Bestandsregeln der Editionen 10b bis 10e bleiben für eindeutige, passende Einzelquellen erhalten. Sie verwenden historische CRC-Prüfwerte zur Erkennung von Abweichungen und bieten keinen Herkunftsnachweis. Alte Mehrquellenregeln mit Listenpositionen, unbekannte Editionen ohne Freigabe und fehlende Auszüge sperren die Übergabe. Das Lesen lokaler Materialien und die Selbstkontrolle bleiben möglich. Der Lernauftrag enthält Auszüge, keine PDF-Anhänge. Die Originaldatei muss für den bereits freigegebenen Auszug beim Lernen nicht mehr lokal vorhanden sein.
+
+## Lokale Prüfung
+
+Python 3 mit installiertem Playwright und Chromium im Suchpfad oder Playwright-Browser verwenden. Einmalig bei Bedarf in einer virtuellen Umgebung installieren.
+
+```sh
+python -m pip install playwright
+python -m playwright install chromium
+python tools/check.py /privat/Paket.zip /privat/Originalteile/*.zip
+python tests/regression.py
+```
+
+Optional mit installiertem Playwright WebKit `python tests/regression.py webkit` oder `python tools/check.py --engine webkit /privat/Paket.zip`. Die Regression benötigt Git-Zugriff auf den lokalen Commit 7d0b828. WebKit am Rechner ist kein iPad-Test.
+
+Das Werkzeug startet ein frisches Browserprofil und einen lokalen Server mit einer festen Liste öffentlicher App-Dateien. Es liest die ausgewählten privaten Dateien im Browser ohne Upload. Die Ausgabe kann private Namen enthalten. Nur lokal ansehen.
+
+- Exit 0 bedeutet, dass die geprüften Zuordnungen freigegeben sind und bei der technischen Prüfung kein Fehler gefunden wurde.
+- Exit 1 bedeutet offene Befunde oder Kandidaten. Exit 2 bedeutet Abbruch, etwa bei ungültigem Import.
+- `issues` vor der Freigabe bearbeiten. Geprüft werden die referenzierten Tutorquellen, Literatur, PDF-Seitengrenzen, vorhandene Teilarchive, lokale Podcastdateien und unterstützte Linkformen. Unreferenzierte Dateien, fachliche Richtigkeit, tatsächliche externe Wiedergabe und die Folienzahl von Office-Dateien sind nicht bestätigt.
+- `candidates` sind SHA-256-Prüfwerte der vorgeschlagenen Bindungen. Erst nach fachlicher Abnahme, Abgleich mit den unabhängig bezogenen Originalen und technischer Kontrolle darf die Betreuung die geprüften Werte in `sourceApprovals` in `approvals.js` als Schlüssel mit Wert `true` ergänzen. Keine automatische Übernahme. Neue Literaturdateien benötigen zusätzlich überprüfte SHA-256-Werte für normalisierten vollständigen Pfad und Datei in der öffentlichen Dateiprüftabelle. Danach erneut prüfen. Keine privaten Pfade oder Inhalte einchecken.
+- Bei jeder Änderung der App oder der Prüftabellen Versionsnummern in HTML, App und Service Worker gemeinsam erhöhen. Alle App-Fenster nach abgeschlossener Installation schließen und wieder öffnen. Online und offline prüfen.
+
+## Schutz und Rücknahme
+
+Vor einem Gerätewechsel die JSON-Sicherung und alle Originalarchive privat aufbewahren. Die Sicherung enthält keine Binärdateien. Ein temporäres Journal schützt den Wechsel zwischen localStorage und IndexedDB. Bei einem Abbruch die App neu öffnen. Keine Websitedaten löschen. In den Einstellungen lässt sich der letzte erfolgreiche Import zurücknehmen, solange seither kein anderer Lernstand gespeichert wurde. Die Rücknahme benötigt zusätzlichen lokalen Speicher. Bei Speichermangel können geprüfte Literatur-PDFs nach ausdrücklicher Bestätigung nur für den aktuellen Tab bereitstehen.
+
+Alte Lernverläufe bleiben erhalten. Geänderte Inhalte oder eine neue Gesprächskennung machen ausstehende Bewertungen ungültig. Eine gültige Antwort braucht die aktuelle id und runde, sechs ganze werte von 0 bis 3 sowie feedback und luecke. Vor dem App-Update laufende Gespräche abschließen. Beim Wechsel zu ChatGPT den Auftrag selbst einfügen. Manuelles Kopieren und Einfügen bleibt bei eingeschränkter Zwischenablage verfügbar.
