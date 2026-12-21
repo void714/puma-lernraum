@@ -11,7 +11,7 @@ from playwright.sync_api import sync_playwright, Error
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = {'index.html','app.js','style.css','app.webmanifest','icon.png','sw.js',
-          'pdf056.js','pdfworker056.js','imports.js','sources.js','approvals.js'}
+          'pdf056.js','pdfworker056.js','imports.js','calendar.js','materials.js','sources.js','approvals.js'}
 
 
 class Static(http.server.SimpleHTTPRequestHandler):

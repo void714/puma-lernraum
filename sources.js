@@ -16,6 +16,13 @@ function validateGuides(subjects,x,prior){
  const index=lessonIndex(subjects)
  if(prior?.oralVersion===9&&x?.oralVersion!==9)throw Error('Mündlicher Lernbestand würde fehlen.')
  if(x?.oralVersion!==9)return
+ if(x.accountingFolders){
+  if(!Array.isArray(x.accountingFolders))throw Error('Ordnerliste ungültig.')
+  const names=new Set(vals(subjects[B]||{}).flatMap(allPaths))
+  for(const f of x.accountingFolders){
+   if(typeof f.title!=='string'||!f.title.trim()||!Array.isArray(f.files)||f.files.some(t=>!names.has(t.path)||!['Original','Foliensatz','GoodNotes','Aufgabe','Lösung','Literatur'].includes(t.role)||t.pages&&typeof t.pages!=='string'))throw Error('Ordnerzuordnung ungültig.')
+  }
+ }
  const guides=x.guides
  if(!guides||!vals(guides).some(v=>v?.oral?.length))throw Error('Keine vollständigen Leitfragen.')
  for(const [k,v] of Object.entries(prior?.guides||{})){
@@ -32,7 +39,8 @@ function validateGuides(subjects,x,prior){
   if(!index.has(k)||!v.oral.length&&!v.orientation&&!v.limited)throw Error('Leitfragen ohne passende Vorlesung.')
   if(v.path&&!allPaths(index.get(k).unit).includes(v.path))throw Error('Quellenverweis außerhalb der Vorlesung.')
   if(!v.path&&!v.limited&&!v.orientation)throw Error('Originalquelle fehlt.')
-  if(v.sourcePaths&&!explicitPaths(v,index.get(k).unit))throw Error('Ungültige Quellenliste.')
+  if(x.edition==='10f'&&!v.sourcePaths)throw Error('Quellenliste 10f fehlt.')
+  if(v.sourcePaths&&!explicitPaths(v,index.get(k).unit,x.edition==='10f'?subjects[index.get(k).s]:null))throw Error('Ungültige Quellenliste.')
   if(v.oral.some(t=>!t.q.trim()||!t.ref.trim()))throw Error('Leere Frage oder Fundstelle.')
   aidsFor(k,v,x)
   known.add(fingerprint(k))
@@ -49,17 +57,18 @@ function legacyRules(x){
  return x.edition==='10e'?rules122:x.edition==='10d'?rules12:['10b','10c'].includes(x.edition)?guideRules:null
 }
 const allPaths=u=>[...u.original,...u.goodnotes]
-function explicitPaths(v,u){
+function explicitPaths(v,u,subject){
+ const files=subject?vals(subject).flatMap(allPaths):allPaths(u)
  const a=v.sourcePaths
  return Array.isArray(a)&&a.length&&a[0]?.path===v.path&&new Set(a.map(t=>base(t?.path||'').normalize())).size===a.length&&
- a.every(t=>t&&/^[a-f0-9]{64}$/.test(t.sha256)&&validPath(t.path)&&allPaths(u).includes(t.path)&&typeof t.pages==='string'&&t.pages.split(/, */).every(r=>{
+ a.every(t=>t&&/^[a-f0-9]{64}$/.test(t.sha256)&&validPath(t.path)&&files.includes(t.path)&&typeof t.pages==='string'&&t.pages.split(/, */).every(r=>{
   if(!/^[1-9]\d*(?:[–-][1-9]\d*)?$/.test(r))return false
   const [lo,hi]=r.split(/[–-]/).map(Number)
   return (hi??lo)>=lo&&(hi??lo)<100000
  }))
 }
 function binding(key,v,x,unit){
- return JSON.stringify([key,x.edition,x.contentRevision,v.path,v.page,v.evidence||[],v.oral,v.criteria,v.challenge,x.depth?.[key],v.sourcePaths,unit.questions,[...unit.original].sort(),[...unit.goodnotes].sort(),v.orientation,v.limited])
+ return JSON.stringify([key,x.edition,x.contentRevision,v.path,v.page,v.evidence||[],v.oral,v.criteria,v.challenge,x.depth?.[key],v.sourcePaths,unit.questions,[...unit.original].sort(),[...unit.goodnotes].sort(),v.orientation,v.limited,...(x.edition==='10f'?[v.oralContext,v.assessment]:[])])
 }
 async function approvedSources(subjects,x){
  const index=lessonIndex(subjects),result=new Map()
@@ -72,7 +81,7 @@ async function approvedSources(subjects,x){
   const input=fullBinding(key,v,x,unit),version=await digest(utf8.encode(input))
   let paths
   if(v.sourcePaths){
-   if(explicitPaths(v,unit)&&sourceApprovals[version]===true)paths=v.sourcePaths.map(t=>[s+'/'+t.path,t.pages])
+   if(explicitPaths(v,unit,x.edition==='10f'?subjects[s]:null)&&sourceApprovals[version]===true)paths=v.sourcePaths.map(t=>[s+'/'+t.path,t.pages])
   }else{
    const rule=legacyRules(x)?.[fingerprint(key)]
    const newer=['10d','10e'].includes(x.edition)

@@ -85,3 +85,29 @@ Bei einer Teillücke fragt der nächste Lernauftrag am Folgetag nur die genannte
 1. Im bisherigen Browserprofil eine Sicherung exportieren. Nach dem Update eine bekannte Notiz kontrollieren und eine Original-PDF separat öffnen.
 2. Ein Gespräch mit mehreren Leitfragen starten, den Auftrag in ChatGPT einfügen und das Ergebnis über „Heute“ zurückholen. Die Vorschau vor der Übernahme prüfen.
 3. Nach abgeschlossener Installation alle Lernraumfenster schließen. Im Flugmodus erneut öffnen und Version, Notiz und nächsten Abruf prüfen. Keine Websitedaten löschen.
+
+## Teststand 0.14.1
+
+Für Work bleibt das bisherige Format erhalten. Bei edition 10f benötigt jeder Guide sourcePaths mit Fach-relativem path und pages. Querverweise bleiben im selben Fach. oralContext gehört an den Guide, probeAnswer an die jeweilige mündliche Frage. Änderungen an diesen Feldern erfordern eine erneute technische Freigabe. Die Originaldateien von 10f samt Quellenverzeichnis stehen für den Abgleich noch aus. Beispieltests sind keine inhaltliche Freigabe.
+
+Optional gruppiert extra.accountingFolders Material ohne zusätzliche Lerneinheiten. Beispiel mit erfundenem Pfad
+
+    [{"title":"Unit 01","files":[{"role":"Foliensatz","path":"Unit 01/Test.pdf","pages":"3–5"}]}]
+
+Zulässig sind registrierte Buchführungsdateien mit den Rollen Original, Foliensatz, GoodNotes, Aufgabe, Lösung oder Literatur. Originalseiten zählen ab 1. Für zugehörige Medien den Titel der passenden Vorlesung verwenden und extra.depth beibehalten. Lösungen separat kennzeichnen.
+
+### GoodNotes als Ergänzung
+
+ZIP mit Aenderungen.json im Stamm und den darin genannten PDFs, maximal 60 Einträge und 110 Millionen entpackte PDF-Bytes. Beispiel mit Platzhalter für die 64 kleinen Hexzeichen des SHA-256 der PDF-Datei
+
+    {"kind":"puma-notes1","entries":[{"id":"probe-1","lesson":"Marketing / 01 Test","title":"Notiz","path":"Neu.pdf","sha256":"…","previous":null}]}
+
+Die ID bleibt dauerhaft bei derselben Vorlesung. Für eine Revision previous auf den bisherigen SHA-256 setzen. Frühere Fassungen bleiben erhalten. Ergänzungen ersetzen keine freigegebenen Originalquellen. Den Seitenvergleich übernimmt Work.
+
+### Planung und Darstellung
+
+Heute und Lernplan verwenden calendarPlan. Prognosen schreiben keine Erledigungen. Angaben in extra.week sind Minuten ab Sonntag. Datumsbezogene Budgets haben Vorrang. Prüfungstermine und vorläufige Angaben in extra.dates aktuell halten. Die Prognose nimmt erfolgreiche Abrufe an und zeigt Kapazitätsengpässe.
+
+Neue Ansichten verwenden die Variablen in style.css, box, row, primary und die zentrale Fachpalette tint aus calendar.js. Status immer zusätzlich als Text darstellen. Die Navigation bleibt unverändert.
+
+Regressionen mit python tests/regression.py und python tests/schedule.py ausführen. Für einen installierten Playwright-WebKit jeweils webkit anhängen. Der zweite Lauf prüft auch vier Bildschirmbreiten. Eine Geräteabnahme bleibt erforderlich.

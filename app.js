@@ -9,7 +9,7 @@ const empty=()=>({questions:[],sources:[],original:[],goodnotes:[]});
 function setup(){
  st.oral??={};
  for(let k of ['notes','answers','logs','miss','limits','dates','picks','draw','pins','draft','custom','minutes','paused','busy','media','tasks'])st[k]??={};
- st.cards??=[];st.qa??=[];st.done??={};st.flow??={};st.insights??={};st.week??=extra.week?.slice()||Array(7).fill(60);st.pause??=Math.max(1,Math.min(30,Number(old.pause)||5));
+ st.cards??=[];st.qa??=[];st.done??={};st.flow??={};st.insights??={};st.week??=extra.week?.slice()||[180,195,195,60,210,120,195];st.pause??=Math.max(1,Math.min(30,Number(old.pause)||5));
  for(let k of legacy)if(old[k]||old.qa?.some(a=>a.g===k)){data[G]??={};data[G][k]??=empty()}
  if(!keys(data).length&&keys(read('pumaPack')).length)data[G]=read('pumaPack');
  if(!st.migrated){
@@ -59,6 +59,8 @@ function install(p){
  if(x?.week&&(!Array.isArray(x.week)||x.week.length!==7||x.week.some(n=>!Number.isInteger(n)||n<0||n>600)))throw Error('Zeitangaben ungültig.')
  if(x?.guides)for(let h of vals(x.guides)){if(!h||h.path&&typeof h.path!=='string'||h.card&&!Array.isArray(h.card))throw Error('Ungültiger Quellenverweis')}
  if(restore)validateBackup(p)
+ if(x?.edition==='10f'&&x.fachhilfe20261220)throw Error('10f enthält einen konkurrierenden Nachtrag.')
+ if(x?.edition==='10f'&&(!x.guides||x.oralVersion!==9||x.contentRevision!=='10'))throw Error('Unvollständiges Paket 10f.')
  if(restore&&p.st.tutorURL)chatURL(p.st.tutorURL)
  if(x?.guides)for(const h of vals(x.guides))if(h.evidence&&(!Array.isArray(h.evidence)||h.evidence.some(t=>typeof t!=='string')))throw Error('Quellenauszüge ungültig.')
  if(restore&&!confirm('Sicherung ersetzt den Lernstand. Vorherigen Stand lokal behalten?'))throw Error('Wiederherstellung abgebrochen.')
@@ -68,7 +70,7 @@ function install(p){
   st=p.st;old=p.old;batch.after[2]=JSON.stringify(old)
  }
  else if(keys(data).length){for(let [s,v] of Object.entries(data))for(let [l,h] of Object.entries(v))if(y[s]?.[l]&&h.questions.some((q,i)=>y[s][l].questions[i]!==q))throw Error('Abweichende Fragenreihenfolge. Import zum Schutz der Antworten gestoppt.')}
- if(!restore&&extra.fachhilfe20261220&&x&&!x.fachhilfe20261220){
+ if(!restore&&extra.fachhilfe20261220&&x&&x.edition!=='10f'&&!x.fachhilfe20261220){
   if(x.edition!==extra.edition||!same(x.guides&&keys(x.guides).sort(),keys(extra.guides).sort())||
      keys(extra.guides).some(k=>!same(x.guides[k].oral,extra.guides[k].oral)))
    throw Error('Bewertungshilfen würden verloren gehen. Bitte vollständiges Paket wählen.')
@@ -211,6 +213,7 @@ async function readImport(f){
  if(!magic.startsWith('PK')&&!/\.zip$/i.test(f.name)){
  if(magic.trimStart().startsWith('<'))throw Error('Das ist eine Webseite. Speichere den Download selbst in „Dateien“ und importiere die ZIP direkt.');if(f.size>15000000)throw Error('Bitte ZIP oder JSON wählen.');install(JSON.parse((await f.text()).replace(/^\uFEFF/,'')));return}
  const map=await zipIndex(f),z={file:f.slice(0),map};let pack,tag
+ if(map['Aenderungen.json'])return importNotes(z)
  if(keys(map).length&&keys(map).every(n=>n.startsWith(Z+'/')&&n.endsWith('.pdf')))return storeReadings(z)
  if(map['PuMa-Lernpaket-10.json'])return await bundle10(z)
  if(map['Paket.json']&&map.Daten||(!map['PuMa-06.json']&&keys(map).some(k=>/\.zip$/i.test(k))&&!keys(map).some(k=>k.startsWith('Text/')))){
@@ -262,7 +265,7 @@ function controls103([path,r]){
 }
 let pendingSource=0
 async function getBlob(path){
- const k=path.normalize(),expected=approved.hashes?.get(k)||assetDigests[await digest(utf8.encode(k))]
+ const k=path.normalize(),expected=k.match(/^notes\/([a-f0-9]{64})[.]pdf$/)?.[1]||approved.hashes?.get(k)||assetDigests[await digest(utf8.encode(k))]
  const sources=[]
  if(temporary.has(k))sources.push(()=>temporary.get(k))
  if(stored.has(k))sources.push(()=>io(k))
@@ -447,7 +450,7 @@ function stats(k,d=today()){
  return {stage,due,last,arr,covered,total:questions.length,gap:last?.r===0||last?.error&&last.r<2}
 }
 function end(s){return st.dates[s]??extra.dates?.[s]?.[0]??''}
-function weekly(d){return st.limits[d]??(st.holiday?330:st.week[new Date(d+'T12:00:00').getDay()])}
+function weekly(d){return dailyBudget(d)}
 function topics(d=today()){
  let list=[]
  for(let s of keys(data))for(let [i,l] of keys(data[s]).entries()){
@@ -501,16 +504,17 @@ function start(t,m){
 const intro=()=>box('Dein privater Lernraum',para('Wähle das Lernpaket 10 (ZIP oder JSON) aus der Dateien-App. Originaldateien kannst du danach separat ergänzen. Deine Notizen und Lernunterlagen bleiben in diesem Browser.')+pick('Lernpaket wählen',importFile,'',true))
 function home(){
  if(!keys(data).length)return intro()
- let tasks=plan(),focus=tasks[0]
- let h=small(new Date().toLocaleDateString('de-DE',{weekday:'long',day:'numeric',month:'long'})+' · '+weekly(today())+' Min. verfügbar')
+ let tasks=oralOn()?[]:plan(),focus=tasks[0]
+ let h=oralOn()?'':small(new Date().toLocaleDateString('de-DE',{weekday:'long',day:'numeric',month:'long'})+' · '+weekly(today())+' Min. verfügbar')
  if(oralOn()&&Array.isArray(st.returnOral)&&st.oral[st.returnOral.join(' / ')]?.started)h+=box('Lerngespräch fortsetzen',small(st.returnOral.join(' · '))+primary('Bewertung einfügen',()=>{
  const target=st.returnOral.join(' / ')
  openLesson(...st.returnOral)
  if(id===target&&st.oral[target]?.started)return pasteOral(st.oral[target])
  })+btn('Zur Bewertung',()=>{openLesson(...st.returnOral);$('#oral10')?.scrollIntoView?.()}))
  if(oralOn()&&extra.contentRevision!=='10')h+=fold('Inhalte aktualisieren · 10',pick('Paket 10 wählen',importFile,'.zip,.json'))
- if(!oralOn())h+=box('Mündlicher Lernweg · 0.13.1',small('Deine bisherigen Inhalte bleiben erhalten. Lade einmal das private Lernpaket 10.')+pick('Lernpaket 10 auswählen',importFile,'.zip,.json'))
+ if(!oralOn())h+=box('Mündlicher Lernweg · 0.14.1',small('Deine bisherigen Inhalte bleiben erhalten. Lade einmal das private Lernpaket 10.')+pick('Lernpaket 10 auswählen',importFile,'.zip,.json'))
  if(st.breakUntil>Date.now())h+=box('Kurze Pause',para('Weiter ab '+new Date(st.breakUntil).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})+' Uhr. Steh kurz auf und schau in die Ferne.')+btn('Bereit',()=>{st.breakUntil=0;save();draw()}))
+ if(oralOn())return h+calendarToday()
  if(!focus)return h+box('Für heute ist genug Zeit verplant',para('Gönn dir eine Pause. Du kannst dein Zeitbudget im Lernplan ändern.')+btn('Lernplan öffnen',()=>go(3)))
  const {t,m,name}=focus
  h+=`<article class="hero"><div class="over">Jetzt · ${m} Min.</div><h2>${E(name)}</h2>${typeof t==='object'?small(t.l)+para(planInstruction(t.s,t.l)):para(t==='mock'?extra.mock[3]:'Erst antworten, dann aufdecken. Wiederhole besonders die unsicheren Karten.') }${btn('Jetzt starten',()=>start(t,m))}</article>`
@@ -526,9 +530,9 @@ function preview(){if(oralOn())return oralPreview();
 }
 function planner(){
  const d=today(),day=new Date().getDay(),choices=(oralOn()?oralList():topics()).map(t=>t.k)
- return (oralOn()?box('Erklärungen bis zur Prüfung',small('Zählt nur vollständig freie, erfolgreiche Durchgänge. Zeitansatz je Einstieg 50 Min., zuzüglich offener Audiozeit laut Datei (sonst 25 Min. geschätzt), je Wiederholung 15 Min. Die Vorschau nimmt erfolgreiche Antworten an.')+keys(data).map(s=>{let units=ordered(s).filter(l=>{let v=extra.guides[s+' / '+l];return !v.limited&&!v.orientation}),success=units.filter(l=>st.oral[s+' / '+l]?.history.some(x=>x.round===2&&x.streak)).length;return small(s+' · '+success+' von '+units.length+' frei erklärt'+(end(s)?' · '+date(end(s)):'')+(s===S?' (Zieltermin)':''))}).join('')):'')+(extra.roadmap?fold('Etappen bis zu den Prüfungen',para(extra.roadmap)):'')+box('Zeit heute',field('Minuten inklusive Pausen',weekly(d),v=>{st.limits[d]=Math.max(0,Math.min(+v,480));save();draw()},'number')+sel('Schwerpunkt',['Automatisch',...choices],st.picks[d]||'Automatisch',v=>{st.picks[d]=v==='Automatisch'?'':v;save();draw()})+small('Fälligkeit, Fehler, nachzuholende Termine und Prüfungsnähe bestimmen die Reihenfolge. ')+btn('Tagesplan ansehen',()=>go(0)))+
- fold('Wochenzeiten und Pausen',['Sonntag','Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag'].map((n,i)=>field(n+(extra.starts?.[i]?' ab '+extra.starts[i]:'')+' · Min.',st.week[i],v=>{st.changedWeek=true;st.week[i]=Math.max(0,Math.min(+v,480));save()},'number')).join('')+field('Kurze Pause in Minuten',st.pause,v=>{st.pause=Math.max(1,Math.min(+v,45));save()},'number')+btn(st.holiday?'Ferienmodus beenden':'Ferienmodus · 330 Min.',()=>{st.holiday=!st.holiday;save();draw()}))+
- fold('Die nächsten sieben Tage',preview()+small('Vorschau bei erfolgreichem Abruf. Kartentermine und Probeklausur bleiben bis zur Erledigung sichtbar. Nach jedem Selbsttest wird neu geplant.'))+
+ return (oralOn()?calendarView():'')+(oralOn()?fold('Erklärungen bis zur Prüfung',small('Zählt nur vollständig freie, erfolgreiche Durchgänge. Zeitansatz je Einstieg 50 Min., zuzüglich offener Audiozeit laut Datei (sonst 25 Min. geschätzt), je Wiederholung 15 Min. Die Vorschau nimmt erfolgreiche Antworten an.')+keys(data).map(s=>{let units=ordered(s).filter(l=>{let v=extra.guides[s+' / '+l];return !v.limited&&!v.orientation}),success=units.filter(l=>st.oral[s+' / '+l]?.history.some(x=>x.round===2&&x.streak)).length;return small(s+' · '+success+' von '+units.length+' frei erklärt'+(end(s)?' · '+date(end(s)):'')+(s===S?' (Zieltermin)':''))}).join('')):'')+(extra.roadmap?fold('Etappen bis zu den Prüfungen',para(extra.roadmap)):'')+box('Zeit heute',field('Minuten inklusive Pausen',weekly(d),v=>{st.limits[d]=Math.max(0,Math.min(+v,480));save();draw()},'number')+sel('Schwerpunkt',['Automatisch',...choices],st.picks[d]||'Automatisch',v=>{st.picks[d]=v==='Automatisch'?'':v;save();draw()})+small('Fälligkeit, Fehler, nachzuholende Termine und Prüfungsnähe bestimmen die Reihenfolge. ')+btn('Tagesplan ansehen',()=>go(0)))+
+ fold('Wochenzeiten und Pausen',['Sonntag','Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag'].map((n,i)=>field(n+(extra.starts?.[i]?' ab '+extra.starts[i]:'')+' · Min.',st.week[i],v=>{st.changedWeek=true;st.week[i]=Math.max(0,Math.min(+v,480));save();draw()},'number')).join('')+field('Kurze Pause in Minuten',st.pause,v=>{st.pause=Math.max(1,Math.min(+v,45));save()},'number')+btn(st.holiday?'Ferienmodus beenden':'Vorlesungsfrei · 210 Min.',()=>{st.holiday=!st.holiday;save();draw()}))+
+ (oralOn()?'':fold('Die nächsten sieben Tage',preview()+small('Vorschau bei erfolgreichem Abruf. Kartentermine und Probeklausur bleiben bis zur Erledigung sichtbar. Nach jedem Selbsttest wird neu geplant.')))+
  box('Termine', (extra.mock?para('Probeklausur · Vorschlag '+date(extra.mock[1])+' · Frist '+date(extra.mock[2])+'\n'+extra.mock[3])+btn('Status prüfen',()=>start('mock')):'')+keys(data).sort((a,b)=>end(a).localeCompare(end(b))).map(s=>'<div class="item">'+field(s,end(s),v=>{st.dates[s]=v;save();draw()},'date')+small(st.dates[s]?'Eigene Eingabe':extra.dates?.[s]?.[1]||'Termin offen')+'</div>').join(''))+
  box('Offene Fragen',st.qa.map((q,i)=>q.a?'':qaRow(q,i)).join('')||'Keine offenen Fragen.')+
  (oralOn()?box('Wissensprofile',small('Mündliche Runden · keine Notenprognose. Nach der Prüfung bleiben fällige Wiederholungen aktiv.')+keys(data).map(s=>fold(s,lessonChoices(s).map(l=>{let x=st.oral[s+' / '+l]?.history.at(-1);return '<div class="item">'+btn(l,()=>openLesson(s,l))+small(x?date(x.d)+' · '+x.source+' · '+(extra.guides[s+' / '+l].orientation?'durchgesehen':rounds[x.stage]+' ab '+date(whenDue(s,x)))+(x.gap?' · '+x.gap:''):'Noch offen')+'</div>'}).join(''))).join('')): box('Prüfungsstand',small('Selbsteinschätzung je letzter Aufgabe. Keine Notenprognose. Bestätigt erst nach erneutem Abruf an einem späteren Tag und mindestens 80 % im eigenen Anwendungstest. 80 % sind ein einstellbarer Trainingsvorschlag.'.replace('ein einstellbarer','ein'))+keys(data).map(s=>{let ts=topics().filter(x=>x.s===s);return fold(s+' · '+ts.filter(x=>x.stage===4).length+' von '+ts.length+' bestätigt',ts.map(x=>'<div class="item">'+btn(x.l,()=>openLesson(s,x.l))+small(levels[x.stage]+(x.total?' · '+x.covered+'/'+x.total+' frei beantwortet':'')+(x.last?' · '+date(x.due)+' · '+(x.last.error||''):'')+(st.miss[x.k]?' · nachholen':''))+'</div>').join(''))}).join('')))
@@ -586,8 +590,9 @@ function lessonView(){
  }else{
   stage=box('Lerneinheit abgeschlossen',(guide.solution&&q===guide.q?box('Anwendung vergleichen',small('KI-Lösung · '+base(src)+' · '+guide.page)+para(guide.solution)+field('Welche Annahme oder welcher Schritt fehlte?',d.error,bind(d,'error'))):'')+para('Deine Erklärung und Anwendung bleiben lokal gespeichert. Die Wiederholungsplanung nutzt deine eigenen Abrufe, Fehler und späteren Wiederholungen; diese Selbsteinschätzung ersetzt keine automatische fachliche Bewertung.')+row(['Noch unsicher','Mit Hilfe','Frei abgerufen','Neu angewandt'].map((t,j)=>btn(t,()=>record(j,d))).join(''))+btn('Lernweg erneut beginnen',()=>phaseAdvance(f,1)))
  }
- return box('Fach und Vorlesung',sel('Fach',visibleSubjects(),sub,s=>openLesson(s,''))+sel('Vorlesung',lessonChoices(sub),lesson,l=>openLesson(sub,l))+row('<span class="pill">'+(oralOn()?'Mündlich · '+(st.oral[id]?.history.length||0)+' Runden':levels[a.stage])+'</span>'+(st.miss[id]?btn('Normale Priorität wiederherstellen',()=>{delete st.miss[id];save();draw()}):btn('Im Lernplan vorziehen',()=>{st.miss[id]=true;save();draw();msg('Für die nächste Planung höher gewichtet. Die aktuelle Runde bleibt erhalten.')}))+btn('Eigene Lernkarte schreiben',()=>editCard())))+
- (oralOn()&&guide.oral?oralPanel()+fold('Frühere Übungen und Einträge aus 0.8',stage+g.questions.map((_,j)=>answer(j)).join('')): box('Dein Lernweg',flowStepper(f)+clockUI()+small(st.busy.k===id?st.busy.m+' Min. · '+elapsed():'Erst erschließen, dann prüfen'))+stage+(f.phase>0&&guide.body?fold('Unterricht nachlesen',para(guide.body)+(guide.check?para(guide.check):'')):'')+lessonMedia(id))+
+ return subjectSummary()+box('Fach und Vorlesung',sel('Fach',visibleSubjects(),sub,s=>openLesson(s,''))+sel('Vorlesung',lessonChoices(sub),lesson,l=>openLesson(sub,l))+row('<span class="pill">'+(oralOn()?'Mündlich · '+(st.oral[id]?.history.length||0)+' Runden':levels[a.stage])+'</span>'+(st.miss[id]?btn('Normale Priorität wiederherstellen',()=>{delete st.miss[id];save();draw()}):btn('Im Lernplan vorziehen',()=>{st.miss[id]=true;save();draw();msg('Für die nächste Planung höher gewichtet. Die aktuelle Runde bleibt erhalten.')}))+btn('Eigene Lernkarte schreiben',()=>editCard())))+
+ noteShelf(id)+
+ (oralOn()&&guide.oral?(sub===B?exercisePanel()+unitFiles()+fold('Optional · Lerngespräch',oralPanel()):oralPanel())+fold('Frühere Übungen und Einträge aus 0.8',stage+g.questions.map((_,j)=>answer(j)).join('')): box('Dein Lernweg',flowStepper(f)+clockUI()+small(st.busy.k===id?st.busy.m+' Min. · '+elapsed():'Erst erschließen, dann prüfen'))+stage+(f.phase>0&&guide.body?fold('Unterricht nachlesen',para(guide.body)+(guide.check?para(guide.check):'')):'')+lessonMedia(id))+
  fold('Kurznotiz, Skizze oder Frage (optional)',small('Deine Mitschrift bleibt in GoodNotes. Diese Ergänzungen werden nur hier auf dem Gerät gespeichert.')+field('Kurze Notiz zur Vorlesung',st.notes[k]??old[k]??'',bind(st.notes,k))+additions(id)+(st.pins[id]||[]).map(p=>'<div class="item"><mark>'+E(p.t)+'</mark>'+small(base(p.path)+' · S. '+p.n)+btn('Fundstelle',()=>reader(p.path,p.n))+'</div>').join('')+btn('Skizze mit Stift oder Finger',sketch)+fold('Fragen & Antworten · '+st.qa.filter(a=>[id,k].includes(a.g)).length,qaForm()))+
  (oralOn()?'': '<div id="lesson-materials">'+fold('Material dieser Vorlesung · '+(g.original.length+g.goodnotes.length+(st.custom[id]?.length||0)),files(),false)+'</div>')+
  (!oralOn()&&f.phase>=2?fold('Weitere Übungen und Lernchecks · '+g.questions.length,g.questions.map((x,j)=>j===i?small('Aktuelle Frage steht im Abrufschritt'):answer(j)).join('')||'Nutze eine Fall- oder Anwendungsaufgabe im Lernweg.',false):'')+
@@ -639,15 +644,25 @@ function review(){
  let h=box('Kartenrunde',row(sel('Fach',['Alle Fächer',...keys(data)],filterS,v=>{filterS=v==='Alle Fächer'?'':v;filterL='';resetRound()})+sel('Vorlesung',['Alle Vorlesungen',...new Set(st.cards.filter(x=>!filterS||x.s===filterS).map(x=>x.l))],filterL,v=>{filterL=v==='Alle Vorlesungen'?'':v;resetRound()}))+btn(hard?'Nur schwierige ✓':'Schwierige Karten',()=>{hard=!hard;resetRound()})+small(due.length+' fällig · bis zu 15 Karten und 24 Antworten pro Runde'))
  if(c)h+=box(c.q,small(c.s+' · '+c.l)+(c.hint?fold('Hinweis',para(c.hint)):'')+(shown?para(c.a)+small(c.source)+row(btn('Nicht gewusst',()=>grade(false))+primary('Gewusst',()=>grade(true))):primary('Antwort anzeigen',()=>{shown=true;draw()})))
  else h+=box(session?'Runde beendet':due.length?'Aus dem Gedächtnis':'Keine fälligen Karten',due.length?primary(session?'Weitere Runde':'Runde starten',()=>{deck=due.slice(0,limit);turns=0;shown=false;session=true;draw()}):small('Wähle eine fällige Anwendung oder erstelle eine kurze Karte in der Vorlesung.'))
- return (oralOn()?box('Heute erklären',oralPlan().filter(x=>x.t?.last).map(x=>btn(x.name+' · '+x.t.l,()=>start(x.t,x.m))).join('')||small('Keine weitere mündliche Runde im heutigen Zeitbudget.')):'')+h+fold('Karten bearbeiten',st.cards.filter(matches).map(a=>'<div class="item">'+btn(a.q,()=>editCard(a))+small(a.s+' · '+a.l+' · '+date(a.due))+'</div>').join(''))+(oralOn()?'':box('Fällige Anwendungen',topics().filter(a=>a.last&&a.due<=today()).slice(0,6).map(a=>btn(a.k,()=>openLesson(a.s,a.l))).join('')||small('Aktuell keine.')))
+ return (oralOn()?box('Heute wiederholen',taskRows(oralPlan().filter(x=>x.t?.last))||small('Keine weitere Wiederholung im heutigen Zeitbudget.')):'')+h+fold('Karten bearbeiten',st.cards.filter(matches).map(a=>'<div class="item">'+btn(a.q,()=>editCard(a))+small(a.s+' · '+a.l+' · '+date(a.due))+'</div>').join(''))+(oralOn()?'':box('Fällige Anwendungen',topics().filter(a=>a.last&&a.due<=today()).slice(0,6).map(a=>btn(a.k,()=>openLesson(a.s,a.l))).join('')||small('Aktuell keine.')))
 }
 
+function subjectSummary(){
+ const units=lessonChoices(sub)
+ const done=units.filter(l=>currentHistory(sub+' / '+l).length||phaseOf(sub+' / '+l)===4).length
+ return '<div class="subjectBar"><b>'+E(sub)+'</b><small>'+done+' von '+units.length+' bearbeitet</small><progress max="'+Math.max(1,units.length)+'" value="'+done+'"></progress></div>'
+}
+function mediaHeader(){
+ const files=keys(st.media).filter(k=>stored.has(k)).length
+ return box('Auf diesem Gerät',small(files+' lokale Medien · '+(keys(st.media).length-files)+' fehlend')+
+ row(pick('Paket laden',importFile,'',true)+(data[B]?btn('Buchführung',()=>document.getElementById('mathShelf').scrollIntoView()):'')))
+}
 function media(){
- return (keys(extra.pilots||{}).some(notebook10)?fold('Private NotebookLM-Notebooks',keys(extra.pilots).map(notebook10).join('')):'')+box('Podcast oder Video',small('Dateien werden privat in diesem Browser gespeichert und der ausgewählten Vorlesung zugeordnet.')+para(id)+small('NotebookLM ist nicht direkt verbunden. Hier erscheinen Audio- oder Videodateien, die du selbst exportierst und lokal importierst.')+pick('Audio oder Video wählen',async f=>{
+ return mediaHeader()+(keys(extra.pilots||{}).some(notebook10)?fold('Private NotebookLM-Notebooks',keys(extra.pilots).map(notebook10).join('')):'')+box('Podcast oder Video',small('Dateien werden privat in diesem Browser gespeichert und der ausgewählten Vorlesung zugeordnet.')+para(id)+small('NotebookLM ist nicht direkt verbunden. Hier erscheinen Audio- oder Videodateien, die du selbst exportierst und lokal importierst.')+pick('Audio oder Video wählen',async f=>{
  if(!f.size||!/^(audio|video)\//.test(f.type))throw Error('Bitte Audio oder Video auswählen.')
  let k='media:'+uid(),key=id;await io(k,f.slice(0,f.size,f.type));stored.add(k);st.media[k]={durationMin:f.type.startsWith("audio")?await soundLength(f):0,name:f.name,id:key,type:f.type};save();draw()
  },'audio/*,video/*')+keys(st.media).map(k=>'<div class="item">'+(stored.has(k)?btn(st.media[k].name,()=>playMedia(k)):small(st.media[k].name+' · Datei fehlt, bitte erneut importieren'))+small(st.media[k].id)+'</div>').join(''))+
- box('Lokale Materialien',para(partStatus())+small(keys(indices).filter(k=>!k.startsWith('Text/')&&k!=='PuMa-06.json'&&!k.endsWith('/')).length+' Originaldateien · PDF und Office-Dateien öffnen sich aus der jeweiligen Vorlesung.')+pick('Materialpakete laden',importFile,'',true)+fold('Datei suchen','<input placeholder="Dateiname" data-i="'+act(v=>{$('#matches').innerHTML=keys(indices).filter(k=>!k.startsWith('Text/')&&k!=='PuMa-06.json'&&!k.endsWith('/')&&k.toLowerCase().includes(v.toLowerCase())).slice(0,30).map(k=>btn(base(k),()=>openFile(k))+small(k)).join('')})+'"><div id="matches"></div>'))
+ box('Lokale Materialien',para(partStatus())+small(keys(indices).filter(k=>!k.startsWith('Text/')&&k!=='PuMa-06.json'&&!k.endsWith('/')).length+' Originaldateien · PDF und Office-Dateien öffnen sich aus der jeweiligen Vorlesung.')+pick('Materialpakete laden',importFile,'',true)+fold('Datei suchen','<input placeholder="Dateiname" data-i="'+act(v=>{$('#matches').innerHTML=keys(indices).filter(k=>!k.startsWith('Text/')&&k!=='PuMa-06.json'&&!k.endsWith('/')&&k.toLowerCase().includes(v.toLowerCase())).slice(0,30).map(k=>btn(base(k),()=>openFile(k))+small(k)).join('')})+'"><div id="matches"></div>'))+(data[B]?'<section id="mathShelf">'+unitFiles()+'</section>':'')
 }
 function sizing(){
  pop(box('Darstellung prüfen',para('Die lokale Ansicht testet, ob die Bereiche bei schmalen Breiten über den sichtbaren Rand hinausragen.')+'<div id="results"></div>'))
@@ -704,33 +719,7 @@ function oralList(d=today()){
  }
  return list.sort((a,b)=>b.priority-a.priority)
 }
-function oralPlan(d=today()){
- let room=Math.max(0,weekly(d)-(st.minutes[d]||0)),items=[],pause=Math.max(1,st.pause)
- function take(t,m,name){
-  const gap=items.length?pause:0
-  if(m+gap>room)return false
-  if(gap)items.push({m:gap,name:'Pause'})
-  items.push({m,name,t});room-=m+gap;return true
- }
- const mock=extra.mock
- if(mock&&mock[1]<=d&&mock[2]>=d&&!st.done.mock)take('mock',30,'Marketing · HTW-Probeklausur')
- const pending=oralList(d),used=new Set()
- let fresh=0,repeat=0
- for(const [k,p] of Object.entries(st.oral)){
-  if(p.history.at(-1)?.d!==d)continue
-  if(p.history.length>1)repeat++;else fresh++
-  used.add(k.split(' / ')[0])
- }
- while(pending.length&&room>=15){
-  const ok=t=>t.mins+(items.length?pause:0)<=room&&(t.last?repeat<6:fresh<3)
-  const next=pending.find(t=>ok(t)&&!used.has(t.s))||pending.find(ok)
-  if(!next)break
-  take(next,next.mins,next.s);used.add(next.s);pending.splice(pending.indexOf(next),1)
-  if(next.last)repeat++;else fresh++
- }
- if(dueCards(d).length&&!st.done[d]&&room>=(items.length?pause:0)+5)take('review',Math.min(10,room-(items.length?pause:0)),'Karten wiederholen')
- return items
-}
+function oralPlan(d=today()){return calendarPlan().days[d]?.items||[]}
 function oralInstruction(s,l){
  const k=s+' / '+l,p=st.oral[k],x=p?.history.at(-1),v=extra.guides[k]
  if(v.orientation)return (!p?.heard&&soundMinutes(k)?'Podcast · '+soundMinutes(k)+' Min. im Block enthalten. ':'')+'Kursablauf und Prüfungsformat klären. Keine Mitschrift nötig.'
@@ -775,7 +764,7 @@ function finishOral(p,result,d=today()){
  const interval=focused&&ok?2:ok?(round===0?1:round===1?2:Math.min(42,(result.score===3?6:4)*2**Math.min(4,streak-1))):1
  let before=structuredClone(st)
  const minutes=last?15:guide.orientation?15:50
- p.history.push({...result,focused,version:currentSource()?.version,d,stage,round,streak,next:plus(d,interval),text:p.text,reply:p.reply,heard:p.heard||false})
+ p.history.push({...result,minutes,focused,version:currentSource()?.version,d,stage,round,streak,next:plus(d,interval),text:p.text,reply:p.reply,heard:p.heard||false})
  if(st.returnOral?.join(' / ')===id)delete st.returnOral
  Object.assign(p,{started:false,attempt:uid(),text:'',reply:'',paste:'',gap:'',step:0})
  const rest=Math.max(0,weekly(d)-(st.minutes[d]||0)-minutes)
@@ -801,9 +790,10 @@ function tutorText(p,v){
  'Der Leseauftrag nennt den vorgesehenen Umfang. Nur die tatsächlich beigefügten Auszüge sind Belege. Nutze Seitenangaben aus dem jeweiligen Auszug. Bei Seiten ohne Bildinhalt, Schaubildern oder weiteren Dateien ohne beigefügten Text gezielt nachfragen und keine Inhalte voraussetzen.',
  'Schaubildübertragungen sind Paraphrasen. Die KI-Bewertungshilfe ist keine offizielle Lösung. Nutze die Reservefrage nur, wenn sie zu einer konkreten Lücke passt. Wenn nur eigene Notizen vorliegen, bewerte ausschließlich die dort belegten Punkte. Keine Wissenslücke aus einer fehlenden Quelle bilden. Quellenrang: Originalauszüge vor KI-Vorschlägen. Notizen sind keine Dozentenaussagen. Nur der mitgelieferte Ausschnitt liegt vor. Unleserliches und grafische Zusammenhänge nicht ergänzen. Unbelegtes explizit offenlassen und nicht abwerten. Bei unzureichender Grundlage keine Bewertung importieren lassen.',
  'Erst am Ende: differenziere Erstleistung und Selbstkorrektur, nenne konkrete Stärken, Fehler, fehlende Verknüpfungen, korrigierte Begründung samt verfügbarer Fundstelle und nächste Übung. Bewerte '+dimensions.join(', ')+' in dieser Reihenfolge jeweils 0 fehlt, 1 lückenhaft, 2 tragfähig, 3 präzise und übertragen. Erlaubte Notizen in Runde 1 sind kein Fehler.',
+ 'Kriterien und probeAnswer nur zur internen Kontrolle. Erst nach dem Erklärversuch und eigener Rückfrage auflösen.',
  'Bearbeite nur die nummerierten Leitfragen im Datenblock. Nutze focus und probe je Frage. Notizen sind keine geprüften Antworten. Lernziele nicht bewerten. In offeneFragen nur die Nummern nr der noch unsicheren Leitfragen als Zahlenliste eintragen, sonst [].',
  'Auf „Ergebnis“ nach dem Gespräch nur einen kopierbaren JSON-Block wie unten, id und runde exakt übernehmen, Beispielwerte ersetzen. fehler, zusammenhang, unsicher und luecke nur für noch offene Befunde, sonst jeweils leerer String, maximal je 350 Zeichen. Keine persönlichen Daten. '+JSON.stringify(result),
- 'Datenblock '+JSON.stringify({vorlesung:id,leseauftrag:sourceNames(),bisher:p.history.length,letztesErgebnis:h&&h.version===p.version?{werte:h.values,offen:h.gap,uebung:h.uebung}:undefined,auszuege:v.evidence||[],KI_Bewertungshilfe:focused||questions.some(t=>t.scope==='Notiz')?undefined:v.criteria,KI_Reservefrage:focused?undefined:v.challenge,KI_Vergleich_und_Fragen:questions})
+ 'Datenblock '+JSON.stringify({vorlesung:id,ausgangsfall:extra.edition==='10f'?v.oralContext:undefined,leseauftrag:sourceNames(),bisher:p.history.length,letztesErgebnis:h&&h.version===p.version?{werte:h.values,offen:h.gap,uebung:h.uebung}:undefined,auszuege:v.evidence||[],KI_Bewertungshilfe:focused||questions.some(t=>t.scope==='Notiz')?undefined:v.criteria,KI_Reservefrage:focused?undefined:v.challenge,KI_Vergleich_und_Fragen:questions})
  ].join('\n')
 }
 function chatURL(s){
@@ -1007,6 +997,7 @@ function draw(){
  try{
  $('#msg').hidden=true
  const nextNav=tabs.map((x,j)=>`<button data-b="${act(()=>go(j))}" class="${tab===j?'on':''}" aria-current="${tab===j?'page':'false'}"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="${icons[j]}"/></svg>${x}</button>`).join('')
+ $('#app').style.setProperty('--subject',tab===1?tint(sub):'#3876c6')
  const content='<h1>'+tabs[tab]+'</h1>'+[home,lessonView,review,planner,media,settings][tab]()
  $('nav').innerHTML=nextNav
  $('#app').innerHTML=content

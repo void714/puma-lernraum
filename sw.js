@@ -1,7 +1,7 @@
 'use strict'
-const version='0131'
+const version='0141'
 const cache='puma-shell-'+version
-const assets=['./',...['style.css','approvals.js','sources.js','imports.js','app.js'].map(x=>'./'+x+'?v='+version),'./app.webmanifest','./icon.png','./pdf056.js','./pdfworker056.js']
+const assets=['./',...['style.css','approvals.js','sources.js','imports.js','calendar.js','materials.js','app.js'].map(x=>'./'+x+'?v='+version),'./app.webmanifest','./icon.png','./pdf056.js','./pdfworker056.js']
 const absolute=path=>new URL(path,self.registration.scope).href
 self.addEventListener('install',event=>event.waitUntil((async()=>{
  const shell=await caches.open(cache)
