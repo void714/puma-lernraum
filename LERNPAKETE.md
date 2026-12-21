@@ -26,7 +26,7 @@ Im Guide steht zusätzlich `sourcePaths`. Schematisches Beispiel mit künstliche
 
 Der erste Eintrag entspricht `path`. Jeder Pfad ist relativ zum Fach und muss in `original` oder `goodnotes` dieser Einheit stehen. Keine gleichnamigen Quelldateien innerhalb einer Liste. Seiten oder Folien ab 1, physische PDF-Seiten verwenden. SHA-256 der unveränderten Dateibytes als 64 kleine Hexzeichen. Eine andere Reihenfolge in `original` verändert die Zuordnung nicht.
 
-Die App übernimmt keine Freigaben aus dem privaten Paket. Bestandsregeln der Editionen 10b bis 10e bleiben für eindeutige, passende Einzelquellen erhalten. Sie verwenden historische CRC-Prüfwerte zur Erkennung von Abweichungen und bieten keinen Herkunftsnachweis. Alte Mehrquellenregeln mit Listenpositionen, unbekannte Editionen ohne Freigabe und fehlende Auszüge sperren die Übergabe. Das Lesen lokaler Materialien und die Selbstkontrolle bleiben möglich. Der Lernauftrag enthält Auszüge, keine PDF-Anhänge. Die Originaldatei muss für den bereits freigegebenen Auszug beim Lernen nicht mehr lokal vorhanden sein.
+Die App übernimmt keine Freigaben aus dem privaten Paket. Bestandsregeln der Editionen 10b bis 10e bleiben für eindeutige, passende Einzelquellen erhalten. Sie verwenden historische CRC-Prüfwerte zur Erkennung von Abweichungen und bieten keinen Herkunftsnachweis. Nicht bestätigte Mehrquellenregeln mit Listenpositionen, unbekannte Editionen ohne Freigabe und fehlende Auszüge sperren die Übergabe. Das Lesen lokaler Materialien und die Selbstkontrolle bleiben möglich. Der Lernauftrag enthält Auszüge, keine PDF-Anhänge. Die Originaldatei muss für den bereits freigegebenen Auszug beim Lernen nicht mehr lokal vorhanden sein.
 
 ## Lokale Prüfung
 
@@ -54,3 +54,34 @@ Das Werkzeug startet ein frisches Browserprofil und einen lokalen Server mit ein
 Vor einem Gerätewechsel die JSON-Sicherung und alle Originalarchive privat aufbewahren. Die Sicherung enthält keine Binärdateien. Ein temporäres Journal schützt den Wechsel zwischen localStorage und IndexedDB. Bei einem Abbruch die App neu öffnen. Keine Websitedaten löschen. In den Einstellungen lässt sich der letzte erfolgreiche Import zurücknehmen, solange seither kein anderer Lernstand gespeichert wurde. Die Rücknahme benötigt zusätzlichen lokalen Speicher. Bei Speichermangel können geprüfte Literatur-PDFs nach ausdrücklicher Bestätigung nur für den aktuellen Tab bereitstehen.
 
 Alte Lernverläufe bleiben erhalten. Geänderte Inhalte oder eine neue Gesprächskennung machen ausstehende Bewertungen ungültig. Eine gültige Antwort braucht die aktuelle id und runde, sechs ganze werte von 0 bis 3 sowie feedback und luecke. Vor dem App-Update laufende Gespräche abschließen. Beim Wechsel zu ChatGPT den Auftrag selbst einfügen. Manuelles Kopieren und Einfügen bleibt bei eingeschränkter Zwischenablage verfügbar.
+
+## Individuelle Hilfen ab 0.13.1
+
+Das bisherige optionale Feld `extra.fachhilfe20261220.questions` bleibt erhalten. Das Objekt verwendet die gleichen Schlüssel wie `extra.guides`. Zu jeder mündlichen Leitfrage gehört bei vorhandenem Nachtrag genau ein Eintrag mit sechs nichtleeren Strings.
+
+| Feld | Inhalt |
+|---|---|
+| question | Exakter Text von oral.q innerhalb derselben Vorlesung |
+| focus | Individueller Schwerpunkt |
+| followUp | Rückfrage für den Lernpartner |
+| reference | Fundstelle für den Vergleich |
+| answer | Von Work gelieferte Vergleichsantwort |
+| scope | KI-Lernhilfe, Notiz oder Lernziel |
+
+Die Reihenfolge der Hilfeeinträge ist beliebig. Fehlende, mehrdeutige oder fremde Zuordnungen stoppen den Import. Für eine KI-Lernhilfe ersetzen answer, reference und followUp im Lernauftrag die bisherigen Werte für answer, ref und probe. Die privaten Quelldaten bleiben unverändert. Notizen gehen ohne Musterantwort in das Gespräch ein. Lernziele erfordern die Markierung limited und erlauben keine Bewertung. Das Nachtragsfeld darf bei einer Aktualisierung nicht stillschweigend entfallen. Die bekannte Basisversion ohne Nachtrag bleibt separat importierbar. Ein unveränderter älterer Stand derselben Edition entfernt eingelesene Hilfen nicht.
+
+Für 10e werden sowohl die Zuordnung der Guide-Daten als auch die sortierten Hilfen durch eigene SHA-256-Werte bestätigt. Zusätzliche Quellen sind mit normalisierten vollständigen Pfadprüfwerten hinterlegt. Die Suchreihenfolge der Dateien ist unerheblich. Bei neuen Editionen deckt der freizugebende Prüfwert aus fullBinding auch alle zugeordneten Hilfen ab. Ursprüngliche 10e-Regeln mit Positionsnummern dienen nicht mehr der Auflösung.
+
+Der Paketprüfer erzeugt in einem eigenen Profil alle zulässigen Lernaufträge und vergleicht sie lokal mit den Eingaben. allQuestions zählt auch eingeschränkte Leitfragen, questions nur solche für reguläre Gespräche. handoffs zählt die erzeugten Gesprächsaufträge. aidCount umfasst auch notes und targets. missing zählt fehlende Pfade einmalig. readingHintsWithoutFile und externalUnchecked kennzeichnen Grenzen der Abnahme. Eine erfolgreiche Prüfung bestätigt keine didaktische Richtigkeit und keine externe Wiedergabe.
+
+### Bewertungsrückgabe und Wiederholung
+
+Der Lernpartner kann zusätzlich `"offeneFragen": [2, 4]` zurückgeben. Die Nummern entsprechen dem Feld nr der tatsächlich übergebenen Leitfragen und beginnen mit 1. Ohne diese Angabe bleibt der bisherige Ablauf aktiv. Nur ganze, eindeutige Nummern aus der aktiven Runde sind zulässig.
+
+Bei einer Teillücke fragt der nächste Lernauftrag am Folgetag nur die genannten Punkte ab. Ein erfolgreicher Teilabruf erhöht die Stufe der gesamten Vorlesung nicht. Nach zwei Tagen folgt ein vollständiger Abruf, vorbehaltlich der Prüfungstermine. Bei geänderten Inhalten werden frühere Nummern nicht übernommen. Die manuelle Selbstkontrolle bleibt für die ganze Vorlesung verfügbar.
+
+### Kurzer Gerätecheck nach gesonderter Freigabe
+
+1. Im bisherigen Browserprofil eine Sicherung exportieren. Nach dem Update eine bekannte Notiz kontrollieren und eine Original-PDF separat öffnen.
+2. Ein Gespräch mit mehreren Leitfragen starten, den Auftrag in ChatGPT einfügen und das Ergebnis über „Heute“ zurückholen. Die Vorschau vor der Übernahme prüfen.
+3. Nach abgeschlossener Installation alle Lernraumfenster schließen. Im Flugmodus erneut öffnen und Version, Notiz und nächsten Abruf prüfen. Keine Websitedaten löschen.

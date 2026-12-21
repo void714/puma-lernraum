@@ -55,44 +55,82 @@ def load(page, paths):
 CHECK = """async()=>{
  const issues=[], candidates=[], files=new Set(), external=[]
  const index=lessonIndex(data)
- let lessons=0,questions=0
+ const missing=new Set(),sizes=new Map()
+ let lessons=0,questions=0,allQuestions=0,handoffs=0,aidCount=0,notes=0,targets=0
+ const original={sub,lesson,oral:st.oral}
+ st.oral={}
  if(!oralOn())issues.push('Kein mündliches Lernpaket')
  if(pieces&&ready.size!==pieces.hashes.length)issues.push('Materialteile fehlen')
  async function file(path,pages,expected){
   try{
-   if(!has(path))throw Error()
+   if(!has(path)){missing.add(path);return}
    const b=await getBlob(path)
    const required=expected||assetDigests[await digest(utf8.encode(path.normalize()))]
    if(!required||await digest(await b.arrayBuffer())!==required)throw Error()
    if(/\\.pdf$/i.test(path)){
+    if(!sizes.has(path)){
     const lib=await import('./pdf056.js')
     lib.GlobalWorkerOptions.workerSrc=new URL('./pdfworker056.js',document.baseURI).href
     const job=lib.getDocument({data:new Uint8Array(await b.arrayBuffer()),isEvalSupported:false,useWasm:false})
     try{
      const pdf=await job.promise
-     if((String(pages).match(/[0-9]+/g)||[]).some(n=>+n<1||+n>pdf.numPages))throw Error()
+     sizes.set(path,pdf.numPages)
     }finally{await job.destroy()}
+    }
+    if((String(pages).match(/[0-9]+/g)||[]).some(n=>+n<1||+n>sizes.get(path)))throw Error()
    }
    files.add(path)
   }catch{issues.push('Datei, Prüfwert oder Seite fehlt bzw. ungültig · '+path)}
  }
  for(const [k,v] of Object.entries(extra.guides||{})){
-  if(!v.oral||v.limited||v.orientation)continue
-  lessons++;questions+=v.oral.length
+  if(!v.oral)continue
+  allQuestions+=v.oral.length
+  const eligible=!v.limited&&!v.orientation
+  if(eligible){lessons++;questions+=v.oral.length}
+  const aids=aidsFor(k,v,extra)
+  aidCount+=aids.length
+  notes+=aids.filter(a=>a.scope==='Notiz').length
+  targets+=aids.filter(a=>a.scope==='Lernziel').length
   const {s,unit}=index.get(k)
-  if(!v.evidence?.some(t=>t.trim()))issues.push('Beleg fehlt · '+k)
+  if(eligible&&!v.evidence?.some(t=>t.trim()))issues.push('Beleg fehlt · '+k)
   if(new Set(v.oral.map(q=>q.q.trim())).size!==v.oral.length)issues.push('Doppelte Leitfrage · '+k)
   const entry=approved.get(k)
   if(v.sourcePaths){
-   if(!entry)candidates.push(await digest(utf8.encode(binding(k,v,extra,unit))))
+   if(!entry)candidates.push(await digest(utf8.encode(fullBinding(k,v,extra,unit))))
    for(const t of v.sourcePaths)await file(s+'/'+t.path,t.pages,t.sha256)
   }else if(entry){
    for(const [path,r] of entry.paths)await file(path,r)
   }else issues.push('Quellenfreigabe fehlt · '+k)
+  if(entry&&eligible){
+   try{
+    sub=s;lesson=k.slice(s.length+3);selectCurrent()
+    if(id!==k)throw Error()
+    const p=profile(k)
+    p.started=true;p.version=entry.version
+    const text=tutorText(p,v)
+    const payload=JSON.parse(text.slice(text.indexOf('\\nDatenblock ')+12))
+    const list=payload.KI_Vergleich_und_Fragen
+    if(payload.vorlesung!==k||list.length!==v.oral.length||!same(payload.auszuege,v.evidence))throw Error()
+    for(const [i,t] of list.entries()){
+     const a=aids[i]
+     if(t.q!==v.oral[i].q||t.nr!==i+1)throw Error()
+     if(a&&(a.scope!==t.scope||a.reference!==t.ref||a.focus!==t.focus||a.followUp!==t.probe||
+       (a.scope==='KI-Lernhilfe'?a.answer!==t.answer:!!t.answer)))throw Error()
+    }
+    handoffs++
+   }catch{issues.push('Lernauftrag fehlerhaft · '+k)}
+  }
  }
+ sub=original.sub;lesson=original.lesson;st.oral=original.oral;selectCurrent()
+
+
  for(const [k,d] of Object.entries(extra.depth||{})){
   for(const book of d.books||[])await file(book.path,book.b)
   for(const v of d.videos||[])if(!videoAllowed(v.url))issues.push('Video-URL ungültig · '+k)
+  else external.push(k)
+ }
+ for(const [k,url] of Object.entries(extra.fachhilfe20261220?.video||{})){
+  if(!index.has(k)||!videoAllowed(url))issues.push('Zusatzvideo ungültig · '+k)
   else external.push(k)
  }
  for(const [k,pilot] of Object.entries(extra.pilots||{})){
@@ -101,7 +139,8 @@ CHECK = """async()=>{
   if(pilot.audio&&!keys(st.media).some(i=>stored.has(i)&&st.media[i].id===k&&st.media[i].name===pilot.audio))issues.push('Audio fehlt · '+k)
  }
  if(!lessons)issues.push('Keine prüfbaren Vorlesungen')
- return {lessons,questions,files:files.size,externalUnchecked:external.length,issues,candidates}
+ for(const path of missing)issues.push('Datei fehlt · '+path)
+ return {readingHintsWithoutFile:keys(extra.fachhilfe20261220?.supplement||{}).length,lessons,questions,allQuestions,handoffs,aidCount,notes,targets,missing:missing.size,files:files.size,externalUnchecked:external.length,issues,candidates}
 }"""
 
 

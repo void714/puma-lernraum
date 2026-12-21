@@ -233,6 +233,62 @@ def parts(tmp):
         print('PASS multipart import and damaged part')
 
 
+def individual(tmp):
+    pack=package()
+    guide=pack['extra']['guides'][KEY]
+    for i in [2,3]:
+        guide['oral'].append(dict(guide['oral'][0],q=f'Q{i}'))
+    aids=[dict(question=t['q'],answer='Neue Antwort '+str(i),reference='Beleg '+str(i),
+               focus='Ziel',followUp='Nachfrage',scope='KI-Lernhilfe')
+          for i,t in enumerate(guide['oral'],1)]
+    pack['extra']['fachhilfe20261220']={'questions':{KEY:list(reversed(aids))}}
+    with browser(ENGINE) as p:
+        e=p.evaluate
+        def put():
+            load(p,[archive(tmp/'h.zip',pack)])
+        put()
+        candidate=e(CHECK)['candidates'][0]
+        e("v=>{sourceApprovals[v]=true}",candidate)
+        put()
+        result=e(CHECK)
+        assert not result['issues'] and result['aidCount']==3 and result['handoffs']==1,result
+        def start():
+            e('go(1)')
+            p.get_by_text('Lerngespräch starten',exact=True).first.click()
+            p.locator('#modal[open]').wait_for()
+            return e("""()=>{closePop();return JSON.parse(tutorText(profile(id),guide).split('Datenblock ').at(-1)).KI_Vergleich_und_Fragen}""")
+        addon=pack['extra'].pop('fachhilfe20261220')
+        put()
+        assert e('!!extra.fachhilfe20261220')
+        pack['extra']['fachhilfe20261220']=addon
+        questions=start()
+        assert [t['answer'] for t in questions]==[a['answer'] for a in aids]
+        assert [t['ref'] for t in questions]==[a['reference'] for a in aids]
+        def review(numbers,day=0):
+            e("""([open,n])=>{
+              const a=profile(id),raw=JSON.stringify({id:a.attempt,runde:1,werte:[3,3,3,3,3,3],
+                offeneFragen:open,luecke:'',feedback:'Test'})
+              finishOral(a,report(raw,a),plus(today(),n))
+            }""",[numbers,day])
+        for bad in [[0],[4],[2,2],['2'],None]:
+            reject(lambda:review(bad),'Offene Leitfragen')
+        review([2],-1)
+        assert e("profile(id).history.at(-1).next===today()")
+        assert [t['nr'] for t in start()]==[2]
+        reject(lambda:review([1]),'Offene Leitfragen')
+        review([])
+        assert e("profile(id).history.at(-1).next===plus(today(),2)&&assessed(profile(id))===0")
+        assert e('activeQuestions(profile(id),guide).length')==3
+        aids[0]['question']='Q2'
+        reject(put,'Mehrdeutige')
+        aids[0]['question']='Test?'
+        aids[0]['answer']='geändert'
+        put()
+        assert not e('sources103().length')
+        assert e('profile(id).history.length')==2
+        print('PASS individual aids, question matching, adaptive gaps and changed answer')
+
+
 def offline(tmp):
     root=tmp/'web'
     root.mkdir()
@@ -271,17 +327,18 @@ def offline(tmp):
         p.close()
         p=c.new_page()
         p.goto(url)
-        assert p.evaluate("async()=>await caches.keys()")==['puma-shell-0130']
+        assert p.evaluate("async()=>await caches.keys()")==['puma-shell-0131']
         c.set_offline(True)
         reload(p)
         assert p.evaluate("profile(id).text==='Draft'&&has('Marketing/a.pdf')")
-        assert p.evaluate("st.notes.test==='N'&&st.answers.test==='A'&&$('header').innerText.includes('0.13.0')")
-        assert p.evaluate("!!document.querySelector('script[src=\"app.js?v=0130\"]')")
+        assert p.evaluate("st.notes.test==='N'&&st.answers.test==='A'&&$('header').innerText.includes('0.13.1')")
+        assert p.evaluate("!!document.querySelector('script[src=\"app.js?v=0131\"]')")
         print('PASS offline upgrade and saved note')
 
 
 if __name__=='__main__':
     with tempfile.TemporaryDirectory() as folder:
         regression(Path(folder))
+        individual(Path(folder))
         parts(Path(folder))
         offline(Path(folder))

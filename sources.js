@@ -23,6 +23,10 @@ function validateGuides(subjects,x,prior){
  }
  const rules=legacyRules(x)
  const known=new Set()
+ if(x.fachhilfe20261220!==undefined){
+  const q=x.fachhilfe20261220?.questions
+  if(!q||keys(q).some(k=>!guides[k]?.oral))throw Error('Bewertungshilfe ohne Leitfrage.')
+ }
  for(const [k,v] of Object.entries(guides)){
   if(!v.oral)continue
   if(!index.has(k)||!v.oral.length&&!v.orientation&&!v.limited)throw Error('Leitfragen ohne passende Vorlesung.')
@@ -30,6 +34,7 @@ function validateGuides(subjects,x,prior){
   if(!v.path&&!v.limited&&!v.orientation)throw Error('Originalquelle fehlt.')
   if(v.sourcePaths&&!explicitPaths(v,index.get(k).unit))throw Error('Ungültige Quellenliste.')
   if(v.oral.some(t=>!t.q.trim()||!t.ref.trim()))throw Error('Leere Frage oder Fundstelle.')
+  aidsFor(k,v,x)
   known.add(fingerprint(k))
  }
  if(x.edition==='10e'&&vals(guides).reduce((n,v)=>n+(v.oral?.length||0),0)!==182)throw Error('Leitfragenbestand 10e unvollständig.')
@@ -59,11 +64,12 @@ function binding(key,v,x,unit){
 async function approvedSources(subjects,x){
  const index=lessonIndex(subjects),result=new Map()
  result.hashes=new Map()
+ const lookup=x.edition==='10e'?await additionalSources(subjects):null
  for(const [key,v] of Object.entries(x.guides||{})){
   if(!v.path||!v.oral||!index.has(key))continue
   const {s,unit}=index.get(key)
   if(!allPaths(unit).includes(v.path))continue
-  const input=binding(key,v,x,unit),version=await digest(utf8.encode(input))
+  const input=fullBinding(key,v,x,unit),version=await digest(utf8.encode(input))
   let paths
   if(v.sourcePaths){
    if(explicitPaths(v,unit)&&sourceApprovals[version]===true)paths=v.sourcePaths.map(t=>[s+'/'+t.path,t.pages])
@@ -71,10 +77,18 @@ async function approvedSources(subjects,x){
    const rule=legacyRules(x)?.[fingerprint(key)]
    const newer=['10d','10e'].includes(x.edition)
    const check=[v.path,v.page,v.evidence||[],v.oral,...(newer?[v.criteria||'',v.challenge||'',x.depth?.[key]]:[])]
-   // Never infer extra filenames from mutable positions. A reviewed mapping
-   // for these legacy lessons must be supplied before enabling handoff.
-   if(rule&&rule[0]===fingerprint(JSON.stringify(check))&&!rule[2].length&&
-      (newer||(!v.criteria&&!v.challenge&&!x.depth?.[key])))paths=[[s+'/'+v.path,rule[1]]]
+   if(!rule||rule[0]!==fingerprint(JSON.stringify(check)))continue
+   if(lookup){
+    const pin=bindings10e[await digest(utf8.encode(binding(key,v,x,unit)))]
+    if(!pin)continue
+    const aids=aidsFor(key,v,x)
+    if(aids.length&&pin[0]!==await digest(utf8.encode(JSON.stringify(aids))))throw Error('Abweichende Bewertungshilfen für 10e. Bitte Freigabe prüfen.')
+    const more=pin[1].map(([hash,r])=>[lookup.get(hash),r])
+    if(more.some(([p])=>!p?.startsWith(s+'/')))continue
+    paths=[[s+'/'+v.path,rule[1]],...more]
+   }else if(!x.fachhilfe20261220&&!rule[2].length&&(newer||(!v.criteria&&!v.challenge&&!x.depth?.[key]))){
+    paths=[[s+'/'+v.path,rule[1]]]
+   }
   }
   if(paths){
    for(const t of v.sourcePaths||[]){
@@ -89,7 +103,7 @@ async function approvedSources(subjects,x){
 }
 function currentSource(){
  const entry=approved.get(id)
- if(guide!==extra.guides?.[id]||g!==data[sub]?.[lesson]||!entry||entry.input!==binding(id,guide,extra,g))return
+ if(guide!==extra.guides?.[id]||g!==data[sub]?.[lesson]||!entry||entry.input!==fullBinding(id,guide,extra,g))return
  return entry
 }
 function sources103(){return currentSource()?.paths||[]}
@@ -108,5 +122,59 @@ function unverifiedLessons(){
  }).length
 }
 function checkAttempt(p){
- if(lock||busy||!guide.evidence?.some(t=>t.trim())||!p.started||!p.version||p!==st.oral[id]||p.version!==currentSource()?.version)throw Error('Quellen oder Fragen geändert. Bitte Gespräch neu starten.')
+ if(lock||busy||guide.limited||guide.orientation||!guide.evidence?.some(t=>t.trim())||!p.started||!p.version||p!==st.oral[id]||p.version!==currentSource()?.version)throw Error('Quellen oder Fragen geändert. Bitte Gespräch neu starten.')
+}
+
+// Match by exact lesson and question, never by position alone.
+function aidsFor(key,v,x){
+ const addon=x.fachhilfe20261220
+ if(addon===undefined)return []
+ const raw=addon?.questions?.[key]
+ if(!v.oral.length&&raw===undefined)return []
+ if(!Array.isArray(raw)||raw.length!==v.oral.length)throw Error('Bewertungshilfen unvollständig.')
+ const byQuestion=new Map(raw.map(t=>[t?.question,t]))
+ if(byQuestion.size!==raw.length||new Set(v.oral.map(t=>t.q)).size!==raw.length)throw Error('Mehrdeutige Leitfrage.')
+ return v.oral.map(t=>{
+  const a=byQuestion.get(t.q)
+  if(!a||!['KI-Lernhilfe','Notiz','Lernziel'].includes(a.scope)||
+     !['answer','reference','followUp','focus'].every(n=>typeof a[n]==='string'&&a[n].trim()))throw Error('Bewertungshilfe passt nicht zur Leitfrage.')
+  if(a.scope==='Lernziel'&&!v.limited)throw Error('Lernziele dürfen nicht als Prüfungslösung dienen.')
+  return a
+ })
+}
+function fullBinding(key,v,x,unit){
+ const base=binding(key,v,x,unit),aids=aidsFor(key,v,x)
+ return aids.length?JSON.stringify([base,aids]):base
+}
+async function additionalSources(subjects){
+ const paths=new Map()
+ for(const [s,units] of Object.entries(subjects))for(const unit of vals(units)){
+  for(const name of allPaths(unit))paths.set((s+'/'+name).normalize(),null)
+ }
+ const lookup=new Map()
+ await Promise.all([...paths.keys()].map(async path=>{
+  const hash=await digest(utf8.encode(path))
+  if(assetDigests[hash])lookup.set(hash,path)
+ }))
+ return lookup
+}
+function questionsFor(v,key=id,x=extra){
+ const aids=aidsFor(key,v,x)
+ return v.oral.map((t,i)=>{
+  const a=aids[i],nr=i+1
+  if(!a)return {...t,nr}
+  if(a.scope!=='KI-Lernhilfe')return {nr,q:t.q,scope:a.scope,ref:a.reference,focus:a.focus,probe:a.followUp}
+  return {...t,nr,scope:a.scope,ref:a.reference,answer:a.answer,focus:a.focus,probe:a.followUp}
+ })
+}
+function focusFor(p){
+ const h=p.history.at(-1),open=h?.offeneFragen
+ if(!h?.gap||!h.version||h.version!==currentSource()?.version||
+    !Array.isArray(open)||!open.length||open.length>=guide.oral.length||
+    !open.every(n=>Number.isInteger(n)&&n>=1&&n<=guide.oral.length))return []
+ return open
+}
+function activeQuestions(p,v){
+ const selected=focusFor(p)
+ return questionsFor(v).filter(t=>!selected.length||selected.includes(t.nr))
 }

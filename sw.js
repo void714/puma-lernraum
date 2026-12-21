@@ -1,5 +1,5 @@
 'use strict'
-const version='0130'
+const version='0131'
 const cache='puma-shell-'+version
 const assets=['./',...['style.css','approvals.js','sources.js','imports.js','app.js'].map(x=>'./'+x+'?v='+version),'./app.webmanifest','./icon.png','./pdf056.js','./pdfworker056.js']
 const absolute=path=>new URL(path,self.registration.scope).href
