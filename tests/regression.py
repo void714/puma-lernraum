@@ -327,6 +327,19 @@ def offline(tmp):
         p.close()
         p=c.new_page()
         p.goto(url)
+        # An installed worker may still be deleting its predecessor's cache.
+        p.evaluate("""async()=>{
+          const r=await navigator.serviceWorker.ready
+          const worker=r.waiting||r.active
+          if(worker.state==='activated')return
+          await new Promise((ok,no)=>{
+            worker.addEventListener('statechange',()=>{
+              if(worker.state==='activated')ok()
+              if(worker.state==='redundant')no(Error('Update superseded'))
+            })
+            setTimeout(()=>no(Error('Activation timeout')),15000)
+          })
+        }""")
         assert p.evaluate("async()=>await caches.keys()")==['puma-shell-0131']
         c.set_offline(True)
         reload(p)

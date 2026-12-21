@@ -32,8 +32,8 @@ def browser(engine='chromium', root=ROOT):
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             path = shutil.which('chromium') if engine == 'chromium' else None
-            b = getattr(pw, engine).launch(executable_path=path)
-            context = b.new_context()
+            b = getattr(pw, engine).launch_persistent_context('',executable_path=path)
+            context = b
             page = context.new_page()
             page.set_default_timeout(10000)
             page.goto('http://127.0.0.1:%s/' % server.server_port)
@@ -67,15 +67,20 @@ CHECK = """async()=>{
    const b=await getBlob(path)
    const required=expected||assetDigests[await digest(utf8.encode(path.normalize()))]
    if(!required||await digest(await b.arrayBuffer())!==required)throw Error()
-   if(/\\.pdf$/i.test(path)){
+   if(/\\.(pdf|pptx)$/i.test(path)){
     if(!sizes.has(path)){
-    const lib=await import('./pdf056.js')
-    lib.GlobalWorkerOptions.workerSrc=new URL('./pdfworker056.js',document.baseURI).href
-    const job=lib.getDocument({data:new Uint8Array(await b.arrayBuffer()),isEvalSupported:false,useWasm:false})
-    try{
-     const pdf=await job.promise
-     sizes.set(path,pdf.numPages)
-    }finally{await job.destroy()}
+     if(/\\.pptx$/i.test(path)){
+      const members=await zipIndex(b)
+      const count=keys(members).filter(n=>/^ppt\\/slides\\/slide[0-9]+[.]xml$/.test(n)).length
+      if(!count)throw Error()
+      sizes.set(path,count)
+     }else{
+      const lib=await import('./pdf056.js')
+      lib.GlobalWorkerOptions.workerSrc=new URL('./pdfworker056.js',document.baseURI).href
+      const job=lib.getDocument({data:new Uint8Array(await b.arrayBuffer()),isEvalSupported:false,useWasm:false})
+      try{sizes.set(path,(await job.promise).numPages)}
+      finally{await job.destroy()}
+     }
     }
     if((String(pages).match(/[0-9]+/g)||[]).some(n=>+n<1||+n>sizes.get(path)))throw Error()
    }
