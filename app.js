@@ -512,7 +512,7 @@ function home(){
  if(id===target&&st.oral[target]?.started)return pasteOral(st.oral[target])
  })+btn('Zur Bewertung',()=>{openLesson(...st.returnOral);$('#oral10')?.scrollIntoView?.()}))
  if(oralOn()&&extra.contentRevision!=='10')h+=fold('Inhalte aktualisieren · 10',pick('Paket 10 wählen',importFile,'.zip,.json'))
- if(!oralOn())h+=box('Mündlicher Lernweg · 0.14.1',small('Deine bisherigen Inhalte bleiben erhalten. Lade einmal das private Lernpaket 10.')+pick('Lernpaket 10 auswählen',importFile,'.zip,.json'))
+ if(!oralOn())h+=box('Mündlicher Lernweg · 0.14.2',small('Deine bisherigen Inhalte bleiben erhalten. Lade einmal das private Lernpaket 10.')+pick('Lernpaket 10 auswählen',importFile,'.zip,.json'))
  if(st.breakUntil>Date.now())h+=box('Kurze Pause',para('Weiter ab '+new Date(st.breakUntil).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})+' Uhr. Steh kurz auf und schau in die Ferne.')+btn('Bereit',()=>{st.breakUntil=0;save();draw()}))
  if(oralOn())return h+calendarToday()
  if(!focus)return h+box('Für heute ist genug Zeit verplant',para('Gönn dir eine Pause. Du kannst dein Zeitbudget im Lernplan ändern.')+btn('Lernplan öffnen',()=>go(3)))
@@ -658,7 +658,7 @@ function mediaHeader(){
  row(pick('Paket laden',importFile,'',true)+(data[B]?btn('Buchführung',()=>document.getElementById('mathShelf').scrollIntoView()):'')))
 }
 function media(){
- return mediaHeader()+(keys(extra.pilots||{}).some(notebook10)?fold('Private NotebookLM-Notebooks',keys(extra.pilots).map(notebook10).join('')):'')+box('Podcast oder Video',small('Dateien werden privat in diesem Browser gespeichert und der ausgewählten Vorlesung zugeordnet.')+para(id)+small('NotebookLM ist nicht direkt verbunden. Hier erscheinen Audio- oder Videodateien, die du selbst exportierst und lokal importierst.')+pick('Audio oder Video wählen',async f=>{
+ return mediaHeader()+(id&&data[sub]?.[lesson]?box('Quellen · '+E(id),files()+deeper()):'')+(keys(extra.pilots||{}).some(notebook10)?fold('Private NotebookLM-Notebooks',keys(extra.pilots).map(notebook10).join('')):'')+box('Podcast oder Video',small('Dateien werden privat in diesem Browser gespeichert und der ausgewählten Vorlesung zugeordnet.')+para(id)+small('NotebookLM ist nicht direkt verbunden. Hier erscheinen Audio- oder Videodateien, die du selbst exportierst und lokal importierst.')+pick('Audio oder Video wählen',async f=>{
  if(!f.size||!/^(audio|video)\//.test(f.type))throw Error('Bitte Audio oder Video auswählen.')
  let k='media:'+uid(),key=id;await io(k,f.slice(0,f.size,f.type));stored.add(k);st.media[k]={durationMin:f.type.startsWith("audio")?await soundLength(f):0,name:f.name,id:key,type:f.type};save();draw()
  },'audio/*,video/*')+keys(st.media).map(k=>'<div class="item">'+(stored.has(k)?btn(st.media[k].name,()=>playMedia(k)):small(st.media[k].name+' · Datei fehlt, bitte erneut importieren'))+small(st.media[k].id)+'</div>').join(''))+

@@ -31,6 +31,12 @@ def test_calendar(p, tmp):
       return same(p.days[d].items,plan(d))&&p.days[end(B)].events.length===1&&
        vals(p.days).every(day=>day.items.every(x=>day.used<=day.budget*.8))
     }""")
+    e("go(0)")
+    assert p.locator(".preview").count()==3
+    assert e("""()=>{const rows=[...document.querySelectorAll(".calTask")]
+      return rows.some(t=>t.innerText.includes("Unit 1"))&&rows.some(t=>t.innerText.includes("Vorlesung 1"))&&
+       new Set(rows.map(t=>getComputedStyle(t).borderLeftColor)).size===2}
+    """)
     # Three missed days with no study records and an extra blocked day.
     assert e("""()=>{const d=plus(today(),3);st.limits[d]=0
       const p=calendarPlan(d);return !p.days[d].items.length&&p.days[plus(d,1)].items.length===2

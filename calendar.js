@@ -89,16 +89,32 @@ function calendarPlan(origin=today()){
  overflow.push(...pending)
  return {days,overflow,unknown,last}
 }
+function taskTopic(x){
+ const l=x.t?.l
+ if(!l)return x.t==='review'?'Fällige Karten abrufen':x.name
+ const title=extra.guides[x.t.k]?.title?.trim()
+ const label=l.replace(/^(\d+)\s+/,(_,n)=>(x.s===B?'Unit ':'Vorlesung ')+Number(n)+' · ')
+ return title&&!label.toLowerCase().includes(title.toLowerCase())?label+' – '+title:label
+}
+function outlook(p,d){
+ return box('Die nächsten drei Tage',[1,2,3].map(i=>{
+  const k=plus(d,i),r=p.days[k],items=r?.items||[]
+  const date=new Date(k+'T12:00:00').toLocaleDateString('de-DE',{weekday:'short',day:'numeric',month:'short'})
+  const rows=[...(r?.events||[]),...items].map(x=>'<span style="--subject:'+tint(x.s)+'">'+E((x.s?x.s+' · ':'')+taskTopic(x))+'</span>')
+  return '<button class="preview" data-b="'+act(()=>{calDate=k;calView='Tag';go(3)})+'"><b>'+E(date)+'</b><small>'+clockMinutes(total(items))+'</small>'+(rows.join('')||'<span>Keine Aufgaben geplant</span>')+'</button>'
+ }).join(''))
+}
 function taskRows(items){
  return items.map(x=>{
   const t=x.t
-  return '<button class="calTask style="--subject:'+tint(x.s)+'" data-b="'+act(()=>start(t,x.m))+'"><span>'+E(x.kind+' · '+x.name)+'</span><b>'+E(t.l||x.name)+'</b><small>'+x.m+' min</small></button>'
+  return '<button class="calTask" style="--subject:'+tint(x.s)+'" data-b="'+act(()=>start(t,x.m))+'"><span>'+E(x.kind+' · '+x.name)+'</span><b>'+E(taskTopic(x))+'</b><small>'+x.m+' min</small></button>'
  }).join('')
 }
 function dayAgenda(d,row){
  const tasks=row?.items||[],done=row?.done||[]
  return (row?.events||[]).map(x=>'<div class="calExam" style="--subject:'+tint(x.s)+'">'+E(x.name+' · '+x.s)+'<br>'+E(x.info)+'</div>').join('')+
- small(clockMinutes(row?.used??st.minutes[d]??total(done))+' von '+clockMinutes(dailyBudget(d))+' · inkl. Pausen')+
+ small('Lernzeit '+clockMinutes(total(tasks)+(st.minutes[d]??total(done)))+' · Budget '+clockMinutes(dailyBudget(d)))+
+ (tasks.length>1&&st.pause?small('Pausen separat · '+(tasks.length-1)+' × '+st.pause+' min'):'')+
  taskRows(tasks)+(done.length?fold('Erledigt · '+done.length,taskRows(done)): '')+
  (!tasks.length&&!done.length?small('Keine Lernaufgabe eingeplant.'):'')
 }
@@ -113,7 +129,7 @@ function calendarToday(){
  const label=new Date(d+'T12:00:00').toLocaleDateString('de-DE',{weekday:'long',day:'numeric',month:'long'})
  return '<article class="overview"><div><small>'+E(label)+'</small><h2>'+row.items.length+' '+(row.items.length===1?'Aufgabe':'Aufgaben')+' offen</h2>'+
  btn('Kalender öffnen',()=>{calDate=d;go(3)},'quiet')+'</div><div class="ring" style="--pct:'+ratio+'%"><b>'+spent+' min<small>von '+row.budget+'</small></b></div></article>'+
- box('Dein Tag',dayAgenda(d,row)+bottleneck(p))
+ box('Dein Tag',dayAgenda(d,row)+bottleneck(p))+outlook(p,d)
 }
 function calendarView(){
  const p=calendarPlan(),now=today()
@@ -130,7 +146,15 @@ function calendarView(){
  const head=new Date(d+'T12:00:00').toLocaleDateString('de-DE',{month:'long',year:'numeric'})
  const controls='<div class="calControls"><div class="segments">'+['Monat','Woche','Tag'].map(x=>btn(x,()=>{calView=x;draw()},x===calView?'active':'')).join('')+'</div>'+btn('Heute',()=>{calDate=now;draw()},'quiet')+'</div>'
  const arrows='<div class="calNav">'+btn('‹',()=>move(-1))+'<b>'+E(head)+'</b>'+btn('›',()=>move(1))+'</div>'
- const dots=x=>[...new Set([...(x?.events||[]),...(x?.items||[]),...(x?.done||[])].map(a=>a.s))].map(s=>'<i style="background:'+tint(s)+'"></i>').join('')
+ const dots=x=>{
+  const entries=[...(x?.events||[]),...(x?.items||[]),...(x?.done||[])]
+  const subjects=[...new Set(entries.map(a=>a.s))]
+  return subjects.map(s=>{
+   const a=entries.find(v=>v.s===s),name=taskTopic(a)
+   const short=name.replace(/^Vorlesung /,'VL ').replace(/^Termin /,'')
+   return '<i style="--subject:'+tint(s)+'" title="'+E(s+' · '+name)+'">'+E(short)+'</i>'
+  }).join('')
+ }
  const grid=calView==='Monat'?'<div class="month">'+['Mo','Di','Mi','Do','Fr','Sa','So'].map(n=>'<b>'+n+'</b>').join('')+
  Array.from({length:42},(_,i)=>{
   const k=plus(first,i),x=p.days[k],n=x?.used??st.minutes[k]??0

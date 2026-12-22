@@ -340,12 +340,12 @@ def offline(tmp):
             setTimeout(()=>no(Error('Activation timeout')),15000)
           })
         }""")
-        assert p.evaluate("async()=>await caches.keys()")==['puma-shell-0141']
+        assert p.evaluate("async()=>await caches.keys()")==['puma-shell-0142']
         c.set_offline(True)
         reload(p)
         assert p.evaluate("profile(id).text==='Draft'&&has('Marketing/a.pdf')")
-        assert p.evaluate("st.notes.test==='N'&&st.answers.test==='A'&&$('header').innerText.includes('0.14.1')")
-        assert p.evaluate("!!document.querySelector('script[src=\"app.js?v=0141\"]')")
+        assert p.evaluate("st.notes.test==='N'&&st.answers.test==='A'&&$('header').innerText.includes('0.14.2')")
+        assert p.evaluate("!!document.querySelector('script[src=\"app.js?v=0142\"]')")
         print('PASS offline upgrade and saved note')
 
 

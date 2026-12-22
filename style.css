@@ -117,3 +117,35 @@ progress::-webkit-progress-value{background:var(--subject);border-radius:6px}
  .ring{width:84px;height:84px}
  .ring b{width:72px;height:72px;font-size:14px}
 }
+
+/* Dunkle App-Oberflächen. Dokumentseiten behalten ihre Originalfarben. */
+:root{color-scheme:dark;--canvas:#18191d;--paper:#24252b;--ink:#f4f4f7;--muted:#b9bbc6;--hair:#393b44;--accent:#96caff;--wash:#2b384b;--shade:0 3px 14px #0002,inset 0 1px #ffffff08}
+aside{background:#202126f5}
+a,.over{color:var(--accent)}
+input,textarea,select,.segments,#paper{background:var(--canvas)}
+button.primary,.pick{background:#90c5ff;color:#101e31}
+#close,.flow-steps li,#update{background:var(--wash);color:var(--ink)}
+#msg{background:#223f38;color:#bcf9df;border-color:var(--hair)}
+#msg.error,button.danger{color:#ffb4ad;background:#492a30}
+.hero,.ring b{background:var(--paper)}
+.ring{background:conic-gradient(var(--accent) var(--pct),#3b404c 0)}
+.pill,.flow-steps li.current,.calTask,.calExam{background:color-mix(in srgb,var(--subject) 14%,var(--paper))}
+.calTask,.calExam{border-left:5px solid var(--subject);box-shadow:inset 9px 0 16px -16px var(--subject)}
+.calTask span{color:color-mix(in srgb,var(--subject) 42%,white)}
+.calTask small{color:var(--ink)}
+progress::-webkit-progress-bar{background:#41434c}
+.month .chosen{background:#344256;border-color:var(--accent)}
+.month .now{color:#ffa197}
+.month .outside{opacity:.68}
+.month button{display:flex;flex-direction:column;justify-content:flex-start;gap:4px;padding:5px 2px}
+.month span{width:100%;height:auto;gap:2px;flex-wrap:wrap}
+.month i{height:6px;flex:1;min-width:8px;max-width:28px;font-size:0;background:var(--subject);border-radius:3px;box-shadow:0 0 6px color-mix(in srgb,var(--subject) 42%,transparent)}
+.month small{margin-top:auto;font-size:11px}
+.legend i{width:11px;height:11px;border-radius:4px}
+.preview{display:grid;grid-template-columns:1fr auto;width:100%;gap:5px;text-align:left;background:none;color:var(--ink);padding:13px 0;border-radius:0;border-top:1px solid var(--hair)}
+.preview small{margin:0}
+.preview span{grid-column:1/-1;border-left:3px solid var(--subject);padding-left:9px;font-size:14px;color:#d4d6df;font-weight:400}
+@media(min-width:700px){
+ .month i{flex:none;width:100%;max-width:100%;height:auto;padding:3px 4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:500 12px/1.25 -apple-system,sans-serif;text-align:left;color:var(--ink);border-left:4px solid var(--subject);background:color-mix(in srgb,var(--subject) 22%,var(--paper));box-shadow:none}
+}
+.warn,#msg.bad{background:#4b3324;color:#ffddad}
